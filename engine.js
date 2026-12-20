@@ -247,6 +247,7 @@ export function createCircuit() {
     const src0 = this.src0;
     const src1 = this.src1;
     // Pass 1: every gate reads only the previous tick's state (double buffering).
+    let changedAny = false;
     for (let i = 0; i < s.length; i++) {
       const t = ty[i];
       if (t === 'TOGGLE') {
@@ -256,13 +257,17 @@ export function createCircuit() {
       }
       const a = src0[i] >= 0 ? s[src0[i]] : 0;
       const b = src1[i] >= 0 ? s[src1[i]] : 0;
-      n[i] = evalGate(t, a, b) ? 1 : 0;
+      const nv = evalGate(t, a, b) ? 1 : 0;
+      n[i] = nv;
+      if (nv !== s[i]) changedAny = true;
     }
     // Pass 2: LED is passive — it copies its input's new value (no extra delay).
     for (let i = 0; i < n.length; i++) {
       if (ty[i] === 'LED') {
         const si = src0[i];
-        n[i] = (si >= 0) ? n[si] : 0;
+        const nv = (si >= 0) ? n[si] : 0;
+        n[i] = nv;
+        if (nv !== s[i]) changedAny = true;
       }
     }
     // swap buffers
@@ -270,13 +275,16 @@ export function createCircuit() {
     this.state = n;
     this.next = tmp;
     // Synchronize the authoritative per-gate values (values Map + gate.on)
-    // after the completed tick. Only changed gates are written.
-    for (let i = 0; i < this.state.length; i++) {
-      const nv = this.state[i];
-      const g = compiledGates[i];
-      if (g.on !== nv) {
-        g.on = nv;
-        values.set(compiledIds[i], nv);
+    // after the completed tick. Only changed gates are written, and a settled
+    // tick (nothing changed) skips the scan entirely.
+    if (changedAny) {
+      for (let i = 0; i < this.state.length; i++) {
+        const nv = this.state[i];
+        const g = compiledGates[i];
+        if (g.on !== nv) {
+          g.on = nv;
+          values.set(compiledIds[i], nv);
+        }
       }
     }
     tickCount++;

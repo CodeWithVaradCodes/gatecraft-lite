@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import { createCircuit } from './engine.js';
 import { createSimulator } from './sim.js';
-import { inputPinY, outputPinY, outputPinX, wireEndpoints, pinValueOf } from './render.js';
+import { inputPinsOf, pinOffset, wireEndpoints, pinValueOf } from './render.js';
 import { createInteraction } from './interaction.js';
 
 let pass = 0;
@@ -524,32 +524,39 @@ t('23. wire HIGH/LOW styling comes from .wire.high/.wire.low classes', function 
   const high = /\.wire\.high\s*\{([^}]*)\}/.exec(css);
   const low = /\.wire\.low\s*\{([^}]*)\}/.exec(css);
   assert.ok(high && low, '.wire.high and .wire.low rules exist');
-  assert.ok(/stroke-width:\s*3/.test(high[1]) && /stroke-width:\s*1/.test(low[1]), 'different widths');
-  const highColour = /stroke:\s*([^;]+)/.exec(high[1])[1].trim();
-  const lowColour = /stroke:\s*([^;]+)/.exec(low[1])[1].trim();
-  assert.notStrictEqual(highColour, lowColour, 'different colours');
+  const hw = /stroke-width:\s*([^;]+)/.exec(high[1])[1].trim();
+  const lw = /stroke-width:\s*([^;]+)/.exec(low[1])[1].trim();
+  const hc = /stroke:\s*([^;]+)/.exec(high[1])[1].trim();
+  const lc = /stroke:\s*([^;]+)/.exec(low[1])[1].trim();
+  assert.notStrictEqual(hw, lw, 'HIGH and LOW widths differ');
+  assert.notStrictEqual(hc, lc, 'HIGH and LOW colours differ');
 });
 
 // ---------------------------------------------------------------- test 24 (P1.3/P1.4)
 t('24. pins are separated (inputs left, output right) and wire endpoints use both gates x/y', function () {
-  assert.ok(outputPinX() > 0, 'output is at the right edge');
-  assert.notStrictEqual(inputPinY(0), outputPinY('AND')); // in0 y=10 vs out y=20
-  // NOT has one input: same y as its output, but a different x -> distinct points.
-  assert.notDeepStrictEqual({ x: 0, y: inputPinY(0) }, { x: outputPinX(), y: outputPinY('NOT') });
+  // AND layout: in0 (0,22), in1 (0,46), out (72,34) on the right edge.
+  eq(pinOffset('AND', 'in0'), { x: 0, y: 22 });
+  eq(pinOffset('AND', 'in1'), { x: 0, y: 46 });
+  eq(pinOffset('AND', 'out'), { x: 72, y: 34 });
   // Every input pin's point differs from the output pin's point.
   for (const type of ['AND', 'OR', 'NOT', 'XOR', 'NOR', 'NAND', 'LED', 'TOGGLE']) {
-    const n = (type === 'AND' || type === 'OR' || type === 'XOR' || type === 'NOR' || type === 'NAND') ? 2 : (type === 'TOGGLE' ? 0 : 1);
-    for (let k = 0; k < n; k++) {
-      assert.notDeepStrictEqual({ x: 0, y: inputPinY(k) }, { x: outputPinX(), y: outputPinY(type) }, type + ' in' + k + ' vs out');
+    const out = pinOffset(type, 'out');
+    for (const name of inputPinsOf(type)) {
+      assert.notDeepStrictEqual(pinOffset(type, name), out, type + ' ' + name + ' vs out');
     }
   }
+  // LED is a terminal output: it has no output pin.
+  assert.strictEqual(pinOffset('LED', 'out'), null);
+  // TOGGLE has no inputs.
+  eq(inputPinsOf('TOGGLE'), []);
+  // Wire endpoints include both gates' absolute x/y plus their pin offsets.
   const e1 = wireEndpoints({ x: 100, y: 100, type: 'TOGGLE' }, { x: 300, y: 200, type: 'AND' }, 'in0');
-  eq([e1.x1, e1.y1, e1.x2, e1.y2], [140, 110, 300, 210]);
+  eq([e1.x1, e1.y1, e1.x2, e1.y2], [156, 118, 300, 222]);
   const e2 = wireEndpoints({ x: 100, y: 100, type: 'TOGGLE' }, { x: 300, y: 200, type: 'AND' }, 'in1');
-  eq([e2.x1, e2.y1, e2.x2, e2.y2], [140, 110, 300, 230]);
+  eq([e2.x1, e2.y1, e2.x2, e2.y2], [156, 118, 300, 246]);
   // moving either gate moves its endpoint
   const e3 = wireEndpoints({ x: 120, y: 100, type: 'TOGGLE' }, { x: 300, y: 220, type: 'AND' }, 'in0');
-  eq([e3.x1, e3.x2, e3.y2], [160, 300, 230]);
+  eq([e3.x1, e3.x2, e3.y2], [176, 300, 242]);
 });
 
 // ---------------------------------------------------------------- test 25 (P2.7)

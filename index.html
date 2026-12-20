@@ -1,37 +1,105 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>GateCraft (Lite)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A minimal, dependency-free digital logic circuit editor and simulator.">
+  <title>GateCraft Lite</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  
 </head>
 <body>
-  <div id="toolbar">
-    <button id="btnPresetHalfAdder">Load Half Adder</button>
-    <button id="btnPresetSR">Load SR-Latch</button>
-    <button id="btnPresetRing">Load Ring Oscillator</button>
-    <button id="btnAddAND" data-component="AND">AND</button>
-    <button id="btnAddOR" data-component="OR">OR</button>
-    <button id="btnAddNOT" data-component="NOT">NOT</button>
-    <button id="btnAddXOR" data-component="XOR">XOR</button>
-    <button id="btnAddToggle" data-component="TOGGLE">Toggle Input</button>
-    <button id="btnAddLED" data-component="LED">LED Output</button>
-    <button id="btnPlay">Play</button>
-    <button id="btnPause">Pause</button>
-    <button id="btnStep">Step</button>
-    <input id="speedSlider" type="range" min="1" max="20" value="5">
-    <button id="btnExport">Export</button>
-    <button id="btnImport">Import</button>
-    <input type="file" id="fileInput" accept=".json,application/json" hidden>
-    <span id="importStatus"></span>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h2a4 4 0 0 1 0 8H9z"/><path d="M15 10h3"/><path d="M3 8h6M3 12h6"/></svg>
+        <div class="brand-name">GateCraft<span>Lite</span></div>
+      </div>
+      <div class="project">Untitled circuit</div>
+      <div class="spacer"></div>
+      <div class="status-pill"><span class="status-dot" id="runDot"></span><span id="runLabel">Paused</span><span style="color:#9ca3af">·</span><span>tick <span id="tickReadout" style="font-family:'DM Mono',ui-monospace,monospace;color:#374151">0</span></span></div>
+      <button id="btnImport" title="Import JSON">Import</button>
+      <button id="btnExport" title="Export JSON">Export</button>
+      <input type="file" id="fileInput" accept=".json,application/json" hidden>
+    </header>
+
+    <div class="workspace" id="workspace">
+      <svg id="board" aria-label="Logic circuit board" role="img">
+        <g id="viewport">
+          <g id="wiresLayer"></g>
+          <g id="gatesLayer"></g>
+        </g>
+      </svg>
+
+      <aside class="inspector" id="inspector" aria-label="Evaluation inspector">
+        <button class="inspector-toggle" id="inspectorToggle" aria-expanded="true" aria-controls="inspectorBody" title="Toggle inspector">
+          <span class="inspector-title">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>
+            Inspector
+          </span>
+          <svg class="chev" id="inspectorChev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="inspector-body" id="inspectorBody">
+          <div class="insp-row"><span class="insp-k">Status</span><span class="insp-v" id="inspStatus">Paused</span></div>
+          <div class="insp-row"><span class="insp-k">Tick</span><span class="insp-v mono" id="inspTick">0</span></div>
+          <div class="insp-divider"></div>
+          <div class="insp-row"><span class="insp-k">Selected</span><span class="insp-v mono" id="inspSel">none</span></div>
+          <div class="insp-row"><span class="insp-k">Type</span><span class="insp-v" id="inspType">—</span></div>
+          <div class="insp-row"><span class="insp-k">Inputs</span><span class="insp-v mono" id="inspInputs">—</span></div>
+          <div class="insp-row"><span class="insp-k">Output</span><span class="insp-v mono" id="inspOutput">—</span></div>
+        </div>
+      </aside>
+    </div>
+
+    <aside class="floating-palette" aria-label="Components">
+      <div class="panel-title">Components</div>
+      <div class="palette">
+        <button id="btnAddAND" data-component="AND">AND</button>
+        <button id="btnAddOR" data-component="OR">OR</button>
+        <button id="btnAddNOT" data-component="NOT">NOT</button>
+        <button id="btnAddXOR" data-component="XOR">XOR</button>
+        <button id="btnAddToggle" data-component="TOGGLE" class="wide">Toggle input</button>
+        <button id="btnAddLED" data-component="LED" class="wide">LED output</button>
+      </div>
+      <div class="hint">Click to place. Drag pins to wire. Press <span class="kbd">Del</span> to remove selected.</div>
+    </aside>
+
+    <aside class="preset-menu" aria-label="Presets">
+      <div class="panel-title">Presets</div>
+      <div class="preset-list">
+        <button id="btnPresetHalfAdder"><span>Half Adder</span><span class="meta">logic</span></button>
+        <button id="btnPresetSR"><span>SR Latch</span><span class="meta">memory</span></button>
+        <button id="btnPresetRing"><span>Ring Oscillator</span><span class="meta">clock</span></button>
+      </div>
+    </aside>
+
+    <div class="bottom-bar" aria-label="Simulation controls">
+      <button id="btnFit" class="tool-btn" title="Fit circuit to view" aria-label="Fit to view">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 8V5a2 2 0 0 1 2-2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M21 16v3a2 2 0 0 1-2 2h-3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/>
+          <rect x="8" y="8" width="8" height="8" rx="1"/>
+        </svg>
+        <span class="tool-label">Fit</span>
+      </button>
+      <div class="divider"></div>
+      <button id="btnStep" title="Step one tick">Step</button>
+      <button id="btnPlay" class="primary" title="Play">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>
+        Play
+      </button>
+      <button id="btnPause" title="Pause">Pause</button>
+      <div class="divider"></div>
+      <div class="speed">
+        <span>Speed</span>
+        <input id="speedSlider" type="range" min="1" max="20" value="5">
+        <span class="readout" id="speedReadout">5 tps</span>
+      </div>
+    </div>
+
+    <div class="status-note"><strong>Status:</strong> <span id="statusText">Ready. Place a component or load a preset.</span></div>
   </div>
-  <div id="workspace">
-    <svg id="board">
-      <g id="wiresLayer"></g>
-      <g id="gatesLayer"></g>
-    </svg>
-  </div>
+
   <script type="module" src="ui.js"></script>
 </body>
 </html>

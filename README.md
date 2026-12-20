@@ -28,7 +28,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 
 ## What it does
 
-- Fixed 20px-grid SVG workspace (`#board` with `#wiresLayer` under `#gatesLayer`).
+- Fixed 20px-grid SVG workspace (`#board` with `#wiresLayer` under `#gatesLayer`), plus a UI shell with a component palette, evaluation inspector (selected gate, inputs, output), fit-to-view control and a status pill with tick readout.
 - Place/drag/delete gates: **AND, OR, NOT, XOR, Toggle Input, LED Output** (engine also supports NOR/NAND for real latches).
 - Wire by clicking an output pin, then an input pin (rubber-band preview). Esc / empty click cancels.
 - Delete a wire by clicking it (12px transparent hit path). Select a gate and press Delete/Backspace to remove it.
@@ -76,14 +76,18 @@ function step() {
   }
   // swap buffers
   const tmp = s; this.state = n; this.next = tmp;
-  // keep the authoritative per-gate values in sync (only changed gates)
-  for (let i = 0; i < this.state.length; i++) {
-    const nv = this.state[i], g = compiledGates[i];
-    if (g.on !== nv) { g.on = nv; values.set(compiledIds[i], nv); }
+  // keep the authoritative per-gate values in sync (only when a gate changed)
+  if (changedAny) {
+    for (let i = 0; i < this.state.length; i++) {
+      const nv = this.state[i], g = compiledGates[i];
+      if (g.on !== nv) { g.on = nv; values.set(compiledIds[i], nv); }
+    }
   }
   tickCount++;
 }
 ```
+
+A settled tick (no gate changed) skips the value-sync scan entirely, which keeps 100,000-tick runs fast.
 
 Key model decisions (match the engine/tests):
 - Gates are compiled into index arrays: `type[]`, `src0[]`, `src1[]` (`-1` = unconnected = `0`) and two `Uint8Array`s `state`/`next`. Wires carry no state; a wire value is the source gate's output.
