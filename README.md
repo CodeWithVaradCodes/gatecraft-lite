@@ -148,4 +148,16 @@ Reference: `removeGate(id)` in `engine.js`, and `interaction.js` / `ui.js`.
 
 ## Demo / screenshots
 
-Run `node latch-demo.mjs` for the tick table. (Add a screenshot or short screen recording of the board here for submission.)
+Captured from the local app (`http://localhost:5173/`) via browser tools (viewport screenshots; console errors: 0).
+
+![Half Adder preset loaded (main view)](screenshots/ui-main.png)
+
+![SR-Latch preset loaded (seeded, stable state)](screenshots/ui-sr-latch.png)
+
+![Ring Oscillator running (Play mode, mid-run)](screenshots/ui-running.png)
+
+CLI tick table (also screenshot-friendly):
+
+```bash
+node latch-demo.mjs
+```
