@@ -88,8 +88,19 @@ export function nextFreePlacement(gates, startIndex) {
     }
     if (!clash) return { index: i, x: p.x, y: p.y };
   }
-  const fallback = placementPosition(i);
-  return { index: i, x: fallback.x, y: fallback.y };
+  // Every scanned slot is occupied: place to the right of the whole circuit's
+  // bounding box (also right of every wire endpoint, which lies within the
+  // gates' boxes). This can never collide with an existing gate.
+  let maxRight = -Infinity;
+  let minTop = 0;
+  for (const g of list) {
+    if (!g || typeof g.x !== 'number' || typeof g.y !== 'number') continue;
+    const gs = gateLayoutSize(g.type);
+    maxRight = Math.max(maxRight, g.x + gs.w);
+    minTop = Math.min(minTop, g.y);
+  }
+  if (!isFinite(maxRight)) return { index: i, ...placementPosition(i) };
+  return { index: i, x: maxRight + 40, y: minTop };
 }
 
 // Validate and convert import text into a circuit (DOM-free, used by the UI
@@ -178,6 +189,15 @@ function init() {
   const speedReadout = $('speedReadout');
   const fileInput = $('fileInput');
   const workspace = $('workspace');
+
+  // Narrow screens: collapse the inspector by default so the (now visible)
+  // preset panel does not overlap it. It remains expandable via its toggle.
+  if (window.innerWidth < 980) {
+    const inspEl = $('inspector');
+    const inspBtn = $('inspectorToggle');
+    if (inspEl) inspEl.classList.add('collapsed');
+    if (inspBtn) inspBtn.setAttribute('aria-expanded', 'false');
+  }
   const storage = createStorage(window);
   const bus = createMessageBus();
   const clock = createClock();

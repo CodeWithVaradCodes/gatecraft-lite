@@ -18,7 +18,7 @@ Open `http://localhost:5173`.
 node test.mjs
 ```
 
-55 tests (55 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation and import-guard rejection, counter boundaries, simulator pause/resume, pin/wire geometry, placement spacing after presets, fit-to-view math, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
+58 tests (58 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation and import-guard rejection, counter boundaries, simulator pause/resume, pin/wire geometry, placement spacing after presets and fallback, fit-to-view math, dark-theme/narrow-screen CSS, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
 
 ```bash
 node latch-demo.mjs
@@ -46,7 +46,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 - `render.js` — SVG renderer (gates as `<g transform="translate(x,y)">`).
 - `interaction.js` — pointer events + wiring state machine.
 - `ui.js` — DOM wiring / toolbar / presets / autosave.
-- `test.mjs` — 55 node:assert tests (engine, geometry, fit math, placement, import guard, interaction harness). `latch-demo.mjs` — CLI tick-table demo.
+- `test.mjs` — 58 node:assert tests (engine, geometry, fit math, placement, import guard, theme CSS, interaction harness). `latch-demo.mjs` — CLI tick-table demo.
 
 ## Tick loop (double-buffered, feedback-safe)
 
@@ -189,7 +189,7 @@ Reference: `removeGate(id)` in `engine.js`, and `interaction.js` / `ui.js`.
 - Missing (undefined) `x`/`y`/`on` in imported gates default to `0`; present-but-invalid values are rejected (see import validation). This keeps old saved files loadable.
 - `addGate()` applies the same strict `on` rule as import: only numeric `0`/`1` (a truthy string like `"0"` is rejected, never HIGH).
 - Fit-to-view is panel-aware (it fits into the canvas area left free by the palette/inspector/bottom bar), and the palette title is clickable to collapse it.
-- The UI uses the light IDE theme of the v2 design (the original challenge text mentions a dark-mode IDE layout). This is a deliberate visual choice, not a functional deviation.
+- The UI uses a dark IDE theme (matching the Task 05 tech-stack description) with the v2 layout. On narrow screens the preset panel stays visible (compact) and the inspector auto-collapses so the two never overlap.
 - Component placement is button-based (staggered grid positions), then gates are draggable. There is no drag-from-palette ghost.
 - Node server for local hosting: a dependency-free `node` static server was used during development.
 

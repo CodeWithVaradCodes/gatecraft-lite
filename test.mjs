@@ -1116,6 +1116,42 @@ t('51. placement grows past 30 components with unique, non-overlapping slots', f
   }
 });
 
+t('52. placement fallback avoids a fully occupied candidate region', function () {
+  const gates = [];
+  for (let i = 0; i < 2000; i++) {
+    const p = placementPosition(i);
+    gates.push({ id: 'g' + i, type: 'AND', x: p.x, y: p.y });
+  }
+  const pos = nextFreePlacement(gates, 0);
+  const box = { x: pos.x, y: pos.y, w: gateLayoutSize('AND').w, h: gateLayoutSize('AND').h };
+  for (const g of gates) {
+    const gs = gateLayoutSize(g.type);
+    assert.ok(!rectsOverlap(box, { x: g.x, y: g.y, w: gs.w, h: gs.h }), 'fallback overlaps a gate');
+  }
+  let maxRight = -Infinity;
+  for (const g of gates) maxRight = Math.max(maxRight, g.x + gateLayoutSize(g.type).w);
+  assert.ok(pos.x >= maxRight, 'fallback is to the right of the circuit');
+});
+
+t('53. UI theme is the dark IDE layout required by Task 05', function () {
+  const css = fs.readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+  assert.ok(/html\s*\{\s*color-scheme:\s*dark/.test(css), 'color-scheme is dark');
+  const bg = /--bg:\s*(#[0-9a-fA-F]{6})/.exec(css);
+  assert.ok(bg, '--bg is defined');
+  const hex = bg[1].slice(1);
+  const lum = (parseInt(hex.slice(0, 2), 16) + parseInt(hex.slice(2, 4), 16) + parseInt(hex.slice(4, 6), 16)) / 3;
+  assert.ok(lum < 60, 'background is dark (luminance ' + lum.toFixed(1) + ')');
+});
+
+t('54. preset panel stays reachable on narrow screens', function () {
+  const css = fs.readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+  assert.ok(!/\.preset-menu\s*,\s*\.status-note\s*\{\s*display:\s*none/.test(css), 'presets must not be hidden with the status note');
+  const idx = css.indexOf('@media (max-width: 980px)');
+  assert.ok(idx >= 0, 'narrow media query exists');
+  const mqText = css.slice(idx, idx + 900);
+  assert.ok(/\.preset-menu\s*\{[^}]*top:\s*84px/.test(mqText), 'preset panel is repositioned (not hidden) on narrow screens');
+});
+
 // ---------------------------------------------------------------- summary
 console.log('----');
 console.log('PASS ' + pass + ' FAIL ' + fail);
