@@ -13,10 +13,10 @@
 - **What it is:** a browser-based fixed-grid digital circuit workbench. Users place/drag/wire/delete logic gates, simulate feedback circuits with a double-buffered tick engine, and save/load circuits as JSON + localStorage autosave. The UI shell provides a component palette, an evaluation inspector, fit-to-view, a status pill with tick readout, Play/Pause/Step and a speed slider.
 - **Repo:** https://github.com/CodeWithVaradCodes/gatecraft-lite
 - **Branch / sync:** `main`.
-- **Commit at brief generation:** `a595d62` ("Fix audit findings: SVG-space grid, non-scaling hit targets, panel-aware Fit, collapsible palette, strict addGate on-validation, placement/fit regression tests (50 tests)"). The brief-update commit itself is a docs-only follow-up; use `git log -1 -- AUDIT_BRIEF_FOR_AI.md` for its own SHA.
+- **Commit at brief generation:** `4c7a605` ("Fix audit findings: guard imports against malformed payloads, free-slot placement after presets/imports without wraparound, fit on load, pagehide autosave flush, inspector self-call removal, README Q1 clarification (55 tests)"). The brief-update commit itself is a docs-only follow-up; use `git log -1 -- AUDIT_BRIEF_FOR_AI.md` for its own SHA.
 - **How to run locally:** serve the folder with any static server (no build step), e.g. `python -m http.server 5173`. Verified: `http://localhost:5173/` returns HTTP 200.
 - **How to run tests:** `node test.mjs` (Node.js, `node:assert` only).
-- **Current test result (verified in this session):** **50 PASS / 0 FAIL, exit code 0.**
+- **Current test result (verified in this session):** **55 PASS / 0 FAIL, exit code 0.**
 - **Deploy target:** GitHub Pages (legacy build from `main` root, `.nojekyll` present) at https://codewithvaradcodes.github.io/gatecraft-lite/ . Vercel also works as pure static hosting.
 
 ## 3. Hard rules / constraints (judge against these)
@@ -58,20 +58,20 @@ Captured from the local app via in-app browser tools this session (viewport scre
 
 | File | Lines | Role |
 |---|---:|---|
-| `index.html` | 104 | Static shell: toolbar, workspace SVG (`#board` > `#viewport` > SVG grid + `#wiresLayer`/`#gatesLayer`), inspector panel, transport bar; links `style.css`, loads `ui.js`; `data:,` favicon. No CDN fonts. |
-| `style.css` | 272 | Light IDE theme, toolbar/palette/inspector/transport styles, `.wire.high/.wire.low` state classes. |
-| `engine.js` | 448 | DOM-free circuit core (ES module): graph model, dirty-graph compile, double-buffered step/run, import/export, ID safety, no recursion. |
-| `clock.js` | 37 | Injected clock wrapper over `globalThis.setInterval/clearInterval` (no-op safe). |
-| `storage.js` | 22 | Injected localStorage wrapper; try/catch on load/save/JSON. |
-| `messagebus.js` | 32 | Injected pub/sub bus (`on/off/post`), pure JS. |
-| `sim.js` | 143 | Frame-loop simulator (accumulator, 1–20 tps, `maxTicksPerFrame` guard, rAF/setTimeout, pause resets timestamp). |
-| `render.js` | 456 | SVG renderer (DOM): gate icons, left inputs / right output per layout, wires with both-gate endpoints + non-scaling 12px hit paths, rubber band (single, replaced), pure exported geometry/value helpers. |
-| `interaction.js` | 363 | Pointer/wiring/drag/delete interaction (DOM): pointer-capture lifecycle, click-click wiring, 4px threshold, `onSelect` for the inspector. |
-| `ui.js` | 334 | UI orchestrator: renderer/sim/interaction wiring, presets, panel-aware fit-to-view, palette/inspector collapse, inspector sync, tick/run/speed readouts, autosave (+ pause persistence), import/export; exports pure `placementPosition`, `gateLayoutSize`, `computeFitViewBox`. |
-| `test.mjs` | 934 | Node `node:assert` tests (50). |
-| `latch-demo.mjs` | 23 | CLI tick-table demo for the NOR SR latch. |
+| `index.html` | 111 | Static shell: toolbar, workspace SVG (`#board` > `#viewport` > SVG grid + `#wiresLayer`/`#gatesLayer`), inspector panel, transport bar; links `style.css`, loads `ui.js`; `data:,` favicon. No CDN fonts. |
+| `style.css` | 276 | Light IDE theme, toolbar/palette/inspector/transport styles, `.wire.high/.wire.low` state classes. |
+| `engine.js` | 484 | DOM-free circuit core (ES module): graph model, dirty-graph compile, double-buffered step/run, import/export, ID safety, no recursion. |
+| `clock.js` | 41 | Injected clock wrapper over `globalThis.setInterval/clearInterval` (no-op safe). |
+| `storage.js` | 23 | Injected localStorage wrapper; try/catch on load/save/JSON. |
+| `messagebus.js` | 37 | Injected pub/sub bus (`on/off/post`), pure JS. |
+| `sim.js` | 154 | Frame-loop simulator (accumulator, 1–20 tps, `maxTicksPerFrame` guard, rAF/setTimeout, pause resets timestamp). |
+| `render.js` | 496 | SVG renderer (DOM): gate icons, left inputs / right output per layout, wires with both-gate endpoints + non-scaling 12px hit paths, rubber band (single, replaced), pure exported geometry/value helpers. |
+| `interaction.js` | 399 | Pointer/wiring/drag/delete interaction (DOM): pointer-capture lifecycle, click-click wiring, 4px threshold, `onSelect` for the inspector. |
+| `ui.js` | 426 | UI orchestrator: renderer/sim/interaction wiring, presets, panel-aware fit-to-view, palette/inspector collapse, inspector sync, tick/run/speed readouts, autosave (+ pause and pagehide persistence), guarded import/export; exports pure `placementPosition`, `nextFreePlacement`, `evaluateImport`, `gateLayoutSize`, `computeFitViewBox`. |
+| `test.mjs` | 1122 | Node `node:assert` tests (55). |
+| `latch-demo.mjs` | 25 | CLI tick-table demo for the NOR SR latch. |
 | `package.json` | 3 | `{"type":"module"}` for Node ESM resolution; no dependencies. |
-| `README.md` | 153 | Docs + Q1/Q2 + screenshots. |
+| `README.md` | 210 | Docs + Q1/Q2 + screenshots. |
 | `screenshots/*.png` | 3 files | UI captures referenced by README/brief. |
 
 ## 7. Architecture
@@ -163,6 +163,10 @@ Coverage groups:
 - 44: `addGate()` rejects invalid `on` values (same strict rule as import).
 - 45: default placement spacing keeps connectors and gate bodies from colliding.
 - 46: fit-to-view math (empty, single, negative, large, zoom cap, offset panel area).
+- 47: import guard rejects `{}`, `null`, `[]`, wrong version, non-array gates/wires and a fully-rejected non-empty gate list; accepts a valid empty v1 circuit.
+- 48–49: placement after the Half Adder / SR Latch presets never overlaps existing gates.
+- 50: imported gates at default placement locations are avoided.
+- 51: 35 placements are unique and non-overlapping (no six-row wraparound).
 - Test 11 is best-of-3 timed runs (wall-clock is machine-dependent); the tick-count assertion covers all three runs.
 
 ## 11. Recent fixes (regression targets)
@@ -181,6 +185,11 @@ Coverage groups:
 - **Hit targets shrank when zoomed out:** wire hit paths and pin hit rings now use `vector-effect: non-scaling-stroke` (12px corridor, 14px pin ring).
 - **Floating panels blocked gate editing:** palette is collapsible (title click) and Fit now fits into the free canvas area left by the palette/inspector/bottom bar.
 - **`addGate()` normalized truthy `on` values:** now rejects anything that is not numeric 0/1, and `createGate` treats only `1` as HIGH.
+- **Malformed import could erase the circuit:** `loadFromJsonText()` adopted the engine's empty circuit for payloads like `{}`, `null`, `[]` or `{v:2}` and the autosave then overwrote the saved work. Fix: pure `evaluateImport()` validates the top-level schema before adoption; invalid files change nothing.
+- **Placement overlapped loaded gates and wrapped after 30 components:** fixed with `nextFreePlacement()` (scans slots against the current circuit) and unbounded rows.
+- **Import/preset left a stale zoomed viewBox:** `adoptCircuit(..., { fit: true })` now fits after loading.
+- **Pending autosave lost on page close:** `pagehide` flushes the debounce and persists once.
+- **Inspector self-call:** `syncInspector()` no longer calls itself when the selected gate disappears (direct clear).
 
 Look-alike areas to re-check: pin positions are per-type layout constants, import merge-vs-replace semantics, autosave timing, panel layout at very small viewports.
 
@@ -221,7 +230,7 @@ Look-alike areas to re-check: pin positions are per-type layout constants, impor
 - [ ] Presets load: Half Adder, SR Latch (seeded), Ring Oscillator.
 
 ### Repo / hygiene
-- [ ] `node test.mjs` passes (50/50) and exits non-zero on failure.
+- [ ] `node test.mjs` passes (55/55) and exits non-zero on failure.
 - [ ] No frameworks/CDN/build step/runtime dependencies.
 - [ ] Required stable IDs present.
 - [ ] README includes tick loop (with dirty-graph recompilation), JSON schema, import validation, pointer lifecycle, Q1, Q2, screenshots.
@@ -250,7 +259,7 @@ Open `http://localhost:5173`.
 node test.mjs
 ```
 
-50 tests (50 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation, counter boundaries, simulator pause/resume, pin/wire geometry, placement spacing, fit-to-view math, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
+55 tests (55 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation and import-guard rejection, counter boundaries, simulator pause/resume, pin/wire geometry, placement spacing after presets, fit-to-view math, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
 
 ```bash
 node latch-demo.mjs
@@ -266,7 +275,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 - Delete a wire by clicking it (12px transparent hit path). Select a gate and press Delete/Backspace to remove it.
 - HIGH/LOW shown by **colour + line width + pin fill**.
 - Double-buffered tick simulation with **Play / Pause / Step** and a speed slider (1–20 ticks/s, accumulator with a max-ticks-per-frame guard).
-- Export/Import JSON, autosave to `localStorage` (debounced 200ms on graph changes, persisted once on pause, never per tick).
+- Export/Import JSON, autosave to `localStorage` (debounced 200ms on graph changes, persisted once on pause and flushed on `pagehide`, never per tick). Invalid import files are rejected before they can replace the board or the saved circuit.
 - Presets: **Half Adder**, **SR Latch (seeded)**, **Ring Oscillator**.
 
 ## Files
@@ -278,7 +287,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 - `render.js` — SVG renderer (gates as `<g transform="translate(x,y)">`).
 - `interaction.js` — pointer events + wiring state machine.
 - `ui.js` — DOM wiring / toolbar / presets / autosave.
-- `test.mjs` — 50 node:assert tests (engine, geometry, fit math, placement, interaction harness). `latch-demo.mjs` — CLI tick-table demo.
+- `test.mjs` — 55 node:assert tests (engine, geometry, fit math, placement, import guard, interaction harness). `latch-demo.mjs` — CLI tick-table demo.
 
 ## Tick loop (double-buffered, feedback-safe)
 
@@ -347,7 +356,8 @@ The UI tick loop (`sim.js`, `createSimulator`) uses an accumulator at 1–20 tic
 - **Unexpected capture loss:** if `lostpointercapture` arrives while `activePointerId` is still set (capture lost mid-gesture), the gesture is cancelled safely. `pointercancel` and window blur also cancel and clear stale pointer state; a cancelled drag persists any already-made gate movement through `onChange`.
 - 4px click-vs-drag threshold; dragging a gate snaps it to the 20px grid (`moveGate`). Delete/Backspace removes the selected gate (and all attached wires).
 - Wire and pin hit targets use `vector-effect: non-scaling-stroke`, so they stay usable (12px wire corridor, 14px pin ring) when fit-to-view zooms out.
-- Default placement is a staggered 5-column grid with 100px horizontal / 80px vertical spacing, so adjacent components' connector hit areas never collide (`placementPosition()` in `ui.js`, tested).
+- Default placement is a staggered 5-column grid with 100px horizontal / 80px vertical spacing that grows without wrapping, so adjacent components' connector hit areas never collide and slots never repeat (`placementPosition()` in `ui.js`, tested).
+- `nextFreePlacement()` skips occupied slots, so placing components after loading a preset or importing a circuit never overlaps existing gates (tested for Half Adder, SR Latch, imports and 35 sequential placements).
 
 ## JSON schema
 
@@ -386,6 +396,8 @@ Reference: `step()` in `engine.js` (above). Latch built as `NOR(R, Qb) -> Q`, `N
 
 **Reset-state walk-through (matches the engine):** start seeded `Q=0, Qb=1, S=0, R=0` (state `[S,R,Q,Qb] = [0,0,0,1]`). Press S = `toggle(S)` which flips S and writes both buffers immediately, so the state becomes `[1,0,0,1]`.
 
+> Note: this walk-through is a **separate reset-state example**. The UI's SR-Latch preset (`buildPresetSR()` in `ui.js`) is seeded the other way (`Q=1, Qb=0`), which is also a valid stable latch state and simply holds until S/R are toggled.
+
 - **Tick 1 (`step()`):** reads only the previous buffer `[1,0,0,1]`. `Q = NOR(R,Qb) = NOR(0,1) = 0`. `Qb = NOR(S,Q) = NOR(1,0) = 0`. S/R preserved as TOGGLEs. Next = `[1,0,0,0]` → **(Q,Qb) = 0,0**. Buffers swap.
 - **Tick 2 (`step()`):** reads `[1,0,0,0]`. `Q = NOR(R,Qb) = NOR(0,0) = 1`. `Qb = NOR(S,Q) = NOR(1,0) = 0`. Next = `[1,0,1,0]` → **(Q,Qb) = 1,0**. The latch has set.
 
@@ -418,6 +430,7 @@ Reference: `removeGate(id)` in `engine.js`, and `interaction.js` / `ui.js`.
 - Missing (undefined) `x`/`y`/`on` in imported gates default to `0`; present-but-invalid values are rejected (see import validation). This keeps old saved files loadable.
 - `addGate()` applies the same strict `on` rule as import: only numeric `0`/`1` (a truthy string like `"0"` is rejected, never HIGH).
 - Fit-to-view is panel-aware (it fits into the canvas area left free by the palette/inspector/bottom bar), and the palette title is clickable to collapse it.
+- The UI uses the light IDE theme of the v2 design (the original challenge text mentions a dark-mode IDE layout). This is a deliberate visual choice, not a functional deviation.
 - Component placement is button-based (staggered grid positions), then gates are draggable. There is no drag-from-palette ghost.
 - Node server for local hosting: a dependency-free `node` static server was used during development.
 
