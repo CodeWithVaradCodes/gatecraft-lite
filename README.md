@@ -18,7 +18,7 @@ Open `http://localhost:5173`.
 node test.mjs
 ```
 
-43 tests (43 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation, simulator pause/resume, pin/wire geometry, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
+47 tests (47 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation, counter boundaries, simulator pause/resume, pin/wire geometry, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
 
 ```bash
 node latch-demo.mjs
@@ -46,7 +46,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 - `render.js` — SVG renderer (gates as `<g transform="translate(x,y)">`).
 - `interaction.js` — pointer events + wiring state machine.
 - `ui.js` — DOM wiring / toolbar / presets / autosave.
-- `test.mjs` — 43 node:assert tests (engine + interaction harness). `latch-demo.mjs` — CLI tick-table demo.
+- `test.mjs` — 47 node:assert tests (engine + interaction harness). `latch-demo.mjs` — CLI tick-table demo.
 
 ## Tick loop (double-buffered, feedback-safe)
 
@@ -142,7 +142,7 @@ The UI tick loop (`sim.js`, `createSimulator`) uses an accumulator at 1–20 tic
 - **Wire records:** IDs must be non-empty strings, duplicates are rejected, dangling endpoints and duplicate input connections are dropped, and valid imported wire IDs are preserved exactly (the auto-ID sequence continues after the max imported `w<number>`).
 - Corrupted JSON or a wrong schema (`v !== 1`, non-array gates/wires) returns warnings and an empty circuit.
 
-## README Question 1 — SR latch, two ticks (and why double-buffering matters)
+## Q1 — SR latch, two ticks (and why double-buffering matters)
 
 Reference: `step()` in `engine.js` (above). Latch built as `NOR(R, Qb) -> Q`, `NOR(S, Q) -> Qb` with `TOGGLE` sources S,R (see `buildPresetSR()` in `ui.js` and the `norLatch()` helper in `test.mjs`).
 
@@ -155,7 +155,7 @@ This is exactly what `latch-demo.mjs` / `test.mjs` exercise (see test 2: after t
 
 **What would break with a single buffer (in-place updates)?** Order-dependence. `test.mjs` test 6 documents the counter-example: two cross-coupled inverters A,B evaluated in-place from `(0,0)` give `10` if evaluated A then B, but `01` if evaluated B then A — because the second gate reads the *already-updated* value of the first. The double-buffered `step()` computes every `next[i]` from the same immutable `state[]` snapshot and only then swaps, so the result is independent of gate order. A naive recursive/in-place evaluator would also recurse forever on feedback cycles; `step()` never recurses.
 
-## README Question 2 — Deleting a gate (cleanup) and ID safety on import
+## Q2 — Deleting a gate (cleanup) and ID safety on import
 
 Reference: `removeGate(id)` in `engine.js`, and `interaction.js` / `ui.js`.
 
@@ -173,7 +173,8 @@ Reference: `removeGate(id)` in `engine.js`, and `interaction.js` / `ui.js`.
 
 ## Notes / deviations
 
-- `toggle(id)` flips (0↔1) and writes both buffers immediately (zero-delay source). Release = toggle again.
+- `toggle(id)` only accepts TOGGLE gates; it flips (0↔1) and writes both buffers immediately (zero-delay source). Release = toggle again.
+- LED is a terminal output indicator: it has an input pin but no usable output pin, so it can never be the source of a wire (keeps simulation order-independent).
 - The NOR SR latch symmetric all-zero start oscillates `11 00 11 00…` (documented, not “fixed”) because both NORs read the same previous-tick snapshot.
 - Test 6’s in-place counter-example is demonstrated as a small local single-buffer simulation (order-dependent) alongside the engine’s order-independent double-buffer result.
 - Missing (undefined) `x`/`y`/`on` in imported gates default to `0`; present-but-invalid values are rejected (see import validation). This keeps old saved files loadable.

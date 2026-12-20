@@ -186,10 +186,10 @@ t('6. in-place (single-buffer) variant is order-dependent: order A,B -> 10; B,A 
   for (let i = 0; i < 4; i++) {
     c.step();
     const v = c.getState();
-    seq.push(v[0] + v[1]);
+    seq.push((v[0] ? '1' : '0') + (v[1] ? '1' : '0'));
   }
-  // parallel from (0,0): 11? no: A'=!B=1, B'=!A=1 -> 11; then 00...
-  // (engine behaviour recorded in the assertions below)
+  // Parallel double-buffer from (0,0): A'=!B=1, B'=!A=1 -> 11; then 00...
+  eq(seq, ['11', '00', '11', '00']);
 });
 
 // ---------------------------------------------------------------- test 7
@@ -282,7 +282,7 @@ t('10. import file with nextId=3 but max id 12, then addGate: new id is g13', fu
 });
 
 // ---------------------------------------------------------------- test 11
-t('11. 100,000 ticks of a 500-gate random graph finish without stack overflow in < 2 seconds', function () {
+t('11. 100,000 ticks of a 500-gate AND chain (499 wires) finish without stack overflow in < 2 seconds', function () {
   const c = createCircuit();
   const ids = [];
   for (let i = 0; i < 500; i++) ids.push(c.addGate('AND', { x: 0, y: 0 }));
@@ -838,6 +838,81 @@ t('39. imported wire ids preserved; new wire ids continue after the max', functi
   eq(res.warnings, []);
   eq(res.circuit.exportJSON().wires.map(function (w) { return w.id; }), ['w7', 'w9']);
   eq(res.circuit.addWire('g1:out', 'g2:in1'), 'w10');
+});
+
+// ================================================================
+// Terminal-output, API hardening and counter-boundary regressions
+// ================================================================
+
+t('40. LED is a terminal output: it cannot be a wire source', function () {
+  const c = createCircuit();
+  c.addGate('TOGGLE', { x: 0, y: 0 });
+  const led = c.addGate('LED', { x: 0, y: 0 });
+  const n = c.addGate('NOT', { x: 0, y: 0 });
+  assert.strictEqual(c.isOutputPin(led + ':out'), false);
+  assert.strictEqual(c.addWire(led + ':out', n + ':in0'), false);
+  // import also drops a wire whose source is an LED
+  const data = {
+    v: 1, nextId: 10,
+    gates: [
+      { id: 'g1', type: 'LED', x: 0, y: 0, on: 0 },
+      { id: 'g2', type: 'NOT', x: 0, y: 0, on: 0 }
+    ],
+    wires: [{ id: 'w1', from: 'g1:out', to: 'g2:in0' }]
+  };
+  const res = createCircuit().importJSON(JSON.stringify(data));
+  eq(res.circuit.exportJSON().wires, []);
+  assert.ok(res.warnings.length > 0);
+});
+
+t('41. toggle() rejects non-TOGGLE gates and leaves their value unchanged', function () {
+  const c = createCircuit();
+  const and = c.addGate('AND', { x: 0, y: 0 });
+  c.getState();
+  assert.strictEqual(c.toggle(and), false);
+  eq(c.getState()[0], 0);
+  const t = c.addGate('TOGGLE', { x: 0, y: 0 });
+  assert.strictEqual(c.toggle(t), true);
+});
+
+t('42. gate id counter boundary: MAX_SAFE_INTEGER id does not break the generator', function () {
+  const max = Number.MAX_SAFE_INTEGER;
+  const res = createCircuit().importJSON(JSON.stringify({
+    v: 1, nextId: 2,
+    gates: [
+      { id: 'g1', type: 'AND', x: 0, y: 0, on: 0 },
+      { id: 'g' + max, type: 'AND', x: 0, y: 0, on: 0 }
+    ],
+    wires: []
+  }));
+  assert.ok(res.warnings.some(function (w) { return w.indexOf('no safe next id') >= 0; }));
+  eq(res.circuit.addGate('NOT', { x: 0, y: 0 }), 'g2');
+  // counter exhaustion: at the ceiling the generator refuses instead of looping
+  const res2 = createCircuit().importJSON(JSON.stringify({
+    v: 1, nextId: max,
+    gates: [{ id: 'g' + max, type: 'AND', x: 0, y: 0, on: 0 }],
+    wires: []
+  }));
+  assert.strictEqual(res2.circuit.addGate('NOT', { x: 0, y: 0 }), null);
+});
+
+t('43. wire id counter boundary: MAX_SAFE_INTEGER wire id does not break the generator', function () {
+  const max = Number.MAX_SAFE_INTEGER;
+  const res = createCircuit().importJSON(JSON.stringify({
+    v: 1, nextId: 10,
+    gates: [
+      { id: 'g1', type: 'TOGGLE', x: 0, y: 0, on: 0 },
+      { id: 'g2', type: 'AND', x: 0, y: 0, on: 0 },
+      { id: 'g3', type: 'AND', x: 0, y: 0, on: 0 }
+    ],
+    wires: [
+      { id: 'w1', from: 'g1:out', to: 'g2:in0' },
+      { id: 'w' + max, from: 'g1:out', to: 'g3:in0' }
+    ]
+  }));
+  eq(res.warnings, []);
+  eq(res.circuit.exportJSON().wires.map(function (w) { return w.id; }), ['w1', 'w' + max]);
+  eq(res.circuit.addWire('g1:out', 'g2:in1'), 'w2');
 });
 
 // ---------------------------------------------------------------- summary

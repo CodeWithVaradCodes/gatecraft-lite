@@ -63,7 +63,9 @@ export function createCircuit() {
     if (i < 0) return false;
     const id = pin.slice(0, i);
     const g = gates.get(id);
-    return !!g && pin === outputPinName(id);
+    // LED is a terminal output indicator: it has no usable output pin, so
+    // an LED can never be the source of a wire (keeps simulation order-free).
+    return !!g && g.type !== 'LED' && pin === outputPinName(id);
   }
 
   function isInputPin(pin) {
@@ -91,7 +93,15 @@ export function createCircuit() {
   function addGate(type, opts) {
     if (!isKnownType(type)) return null;
     const o = (opts && typeof opts === 'object') ? opts : {};
-    const id = 'g' + nextIdVal++;
+    // Counter-exhaustion/collision guard: skip taken ids and refuse to
+    // generate once the counter can no longer be a safe integer.
+    let id = null;
+    while (Number.isSafeInteger(nextIdVal)) {
+      const cand = 'g' + nextIdVal;
+      nextIdVal++;
+      if (!gates.has(cand)) { id = cand; break; }
+    }
+    if (!id) return null;
     return createGate(id, type, o.x, o.y, o.on) ? id : null;
   }
 
@@ -116,18 +126,27 @@ export function createCircuit() {
     const w = { id: id, from: from, to: to };
     wires.set(id, w);
     wireByTo.set(to, id);
-    // keep the auto-id sequence ahead of any explicit (imported) wire id
+    // keep the auto-id sequence ahead of any explicit (imported) wire id,
+    // but never let it overflow into an unsafe integer
     const m = /^w(\d+)$/.exec(id);
     if (m) {
       const num = parseInt(m[1], 10);
-      if (num >= wireSeq) wireSeq = num + 1;
+      if (Number.isSafeInteger(num + 1) && num >= wireSeq) wireSeq = num + 1;
     }
     compiledDirty = true;
     return id;
   }
 
   function addWire(from, to) {
-    return wireCore('w' + wireSeq, from, to);
+    // Counter-exhaustion/collision guard (see addGate).
+    let id = null;
+    while (Number.isSafeInteger(wireSeq)) {
+      const cand = 'w' + wireSeq;
+      wireSeq++;
+      if (!wires.has(cand)) { id = cand; break; }
+    }
+    if (!id) return false;
+    return wireCore(id, from, to);
   }
 
   function addWireWithId(id, from, to) {
@@ -270,7 +289,8 @@ export function createCircuit() {
 
   function toggle(id) {
     const g = gates.get(id);
-    if (!g) return false;
+    // Only TOGGLE inputs are user-settable sources.
+    if (!g || g.type !== 'TOGGLE') return false;
     let nv;
     if (!compiledDirty && this.state && this.next && compiledIndex.has(id)) {
       // Zero-delay source: write both buffers immediately.
@@ -400,6 +420,11 @@ export function createCircuit() {
     }
     // nextId rule: nextId = max(max numeric gate id + 1, file.nextId)
     let base = maxNum + 1;
+    if (!Number.isSafeInteger(base)) {
+      // The imported id is at the safe-integer ceiling: no safe next id exists.
+      warnings.push('Imported gate id leaves no safe next id; generator reset');
+      base = 1;
+    }
     if (fileNextValid && data.nextId > base) base = data.nextId;
     if (!(base >= 1)) base = 1;
     c.setNextId(base);

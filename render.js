@@ -393,8 +393,10 @@ export function createRenderer(options) {
         addPin(g, pinName, 0, inputPinY(k), pinValue(pinName) ? 1 : 0);
       }
 
-      // output pin: right edge, vertically centred
-      addPin(g, id + ':out', GATE_W, outputPinY(info.type), valOf(id) ? 1 : 0);
+      // output pin: right edge, vertically centred (LED is a terminal output)
+      if (info.type !== 'LED') {
+        addPin(g, id + ':out', GATE_W, outputPinY(info.type), valOf(id) ? 1 : 0);
+      }
 
       if (gatesLayer) gatesLayer.appendChild(g);
     }
