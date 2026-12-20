@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>GateCraft (Lite)</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="toolbar">
+    <button id="btnPresetHalfAdder">Load Half Adder</button>
+    <button id="btnPresetSR">Load SR-Latch</button>
+    <button id="btnPresetRing">Load Ring Oscillator</button>
+    <button id="btnAddAND" data-component="AND">AND</button>
+    <button id="btnAddOR" data-component="OR">OR</button>
+    <button id="btnAddNOT" data-component="NOT">NOT</button>
+    <button id="btnAddXOR" data-component="XOR">XOR</button>
+    <button id="btnAddToggle" data-component="TOGGLE">Toggle Input</button>
+    <button id="btnAddLED" data-component="LED">LED Output</button>
+    <button id="btnPlay">Play</button>
+    <button id="btnPause">Pause</button>
+    <button id="btnStep">Step</button>
+    <input id="speedSlider" type="range" min="1" max="20" value="5">
+    <button id="btnExport">Export</button>
+    <button id="btnImport">Import</button>
+    <input type="file" id="fileInput" accept=".json,application/json" hidden>
+    <span id="importStatus"></span>
+  </div>
+  <div id="workspace">
+    <svg id="board">
+      <g id="wiresLayer"></g>
+      <g id="gatesLayer"></g>
+    </svg>
+  </div>
+  <script type="module" src="ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,170 @@
+/* GateCraft (Lite) — dark IDE theme */
+
+:root {
+  --bg: #16181d;
+  --panel: #1f222a;
+  --panel-2: #262a35;
+  --border: #3a3f4d;
+  --text: #d5d9e2;
+  --muted: #8f94a3;
+  --accent: #4fc3f7;
+  --good: #7ee787;
+  --bad: #ff7b72;
+  --grid-line: rgba(143, 148, 163, 0.25);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- generic buttons ---------- */
+button {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ---------- toolbar (flex row with gap) ---------- */
+#toolbar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+/* ---------- speed slider (minimal track + thumb) ---------- */
+#speedSlider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 140px;
+  height: 4px;
+  margin: 0 4px;
+  background: var(--border);
+  border-radius: 2px;
+}
+
+#speedSlider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: none;
+}
+
+#speedSlider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: none;
+}
+
+/* ---------- status ---------- */
+#importStatus {
+  color: var(--muted);
+  margin-left: auto;
+}
+
+/* ---------- file input is hidden ---------- */
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- workspace (flex:1, position:relative) with 20px grid ---------- */
+#workspace {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--bg);
+  background-image:
+    repeating-linear-gradient(0deg, var(--grid-line) 0px, var(--grid-line) 1px, transparent 20px),
+    repeating-linear-gradient(90deg, var(--grid-line) 0px, var(--grid-line) 1px, transparent 20px);
+}
+
+#board {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ---------- classes used by render.js ----------
+   .gate      -> <g> element for a gate node
+   .wire      -> <path> element for a wire
+   .hit       -> click target on the board
+   .pin       -> pin shape element
+   .pin-high / .pin-low -> pin whose input signal is high/low
+   .high / .low   -> gate/node whose output signal is high/low
+*/
+.gate {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.wire {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+
+.hit {
+  cursor: pointer;
+}
+
+.pin {
+  fill: var(--panel-2);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.pin-high {
+  fill: var(--good);
+  stroke: var(--good);
+}
+
+.pin-low {
+  fill: var(--bad);
+  stroke: var(--bad);
+}
+
+.high {
+  fill: var(--good);
+}
+
+.low {
+  fill: var(--bad);
+}
