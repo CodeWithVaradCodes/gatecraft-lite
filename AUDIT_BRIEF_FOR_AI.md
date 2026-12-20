@@ -12,70 +12,66 @@
 - **Name:** GateCraft (Lite) — Script Wars 2026 Task 05 (digital logic simulator).
 - **What it is:** a browser-based fixed-grid digital circuit workbench. Users place/drag/wire/delete logic gates, simulate feedback circuits with a double-buffered tick engine, and save/load circuits as JSON + localStorage autosave.
 - **Repo:** https://github.com/CodeWithVaradCodes/gatecraft-lite
-- **Branch / sync:** `main`, up to date with `origin/main` (verified this session: `git status` clean, `git remote -v` matches).
-- **Commit at audit time:** `69cfe67` ("Add README with tick loop, schema, and Q1/Q2 answers") on top of `06a0e39` ("Add GateCraft Lite logic simulator (Phase 1+2)").
-- **How to run locally:** serve the folder with any static server (no build step). Verified this session: `node` static server on `http://localhost:5173/` returned HTTP 200. Example: `npx serve .` or `python -m http.server 5173`.
-- **How to run tests:** `node test.mjs` (Node.js, uses `node:assert` only). Current result (verified this session): **PASS 15 / FAIL 0**, exit code 0.
-- **Deploy target:** static site (Vercel) — `index.html` + `style.css` + JS modules.
+- **Branch / sync:** `main`.
+- **Commit at brief generation:** `1f404aa` ("Harden engine: LED terminal output, safe id-counter boundaries, TOGGLE-only toggle(); assert test 6 sequence, rename chain perf test to 47 tests"). The brief-update commit itself is a docs-only follow-up on top of it; use `git log -1 -- AUDIT_BRIEF_FOR_AI.md` for its own SHA.
+- **How to run locally:** serve the folder with any static server (no build step), e.g. `python -m http.server 5173` or a dependency-free Node static server. Verified: `http://localhost:5173/` returns HTTP 200.
+- **How to run tests:** `node test.mjs` (Node.js, `node:assert` only).
+- **Current test result (verified in this session):** **47 PASS / 0 FAIL, exit code 0.**
+- **Deploy target:** GitHub Pages (legacy build from `main` root, `.nojekyll` present) at https://codewithvaradcodes.github.io/gatecraft-lite/ . Vercel also works as pure static hosting.
 
 ## 3. Hard rules / constraints (judge against these)
 
 - Pure Vanilla HTML, CSS, JavaScript (ES2020+). No frameworks, no libraries, no build step, no CDN.
-- Static deliverable deployable to Vercel as-is.
+- Static deliverable deployable as-is.
 - Architecture: logic in DOM-free ES modules (`engine.js` etc.) that take dependencies (clock, storage, message bus) as injected arguments, so the same file runs in Node for tests and in the browser. UI files only wire DOM events to core functions.
 - Tests: a single `test.mjs` using `node:assert`. `node test.mjs` must print PASS/FAIL per test and exit non-zero on failure.
 - Zero console errors/warnings: `<link rel="icon" href="data:,">` present; every localStorage read/write and JSON.parse wrapped in try/catch; anything loaded from storage validated.
 - Stable ids/classes exactly as named in the task (graders may query them).
-- Required engine exports/names: `createCircuit()` with `addGate`, `removeGate`, `addWire`, `removeWire`, `toggle`, `compile`, `step`, `run`, `getState`, `exportJSON`, `importJSON`.
+- Required engine API: `createCircuit()` with `addGate`, `removeGate`, `addWire`, `removeWire`, `toggle`, `compile`, `step`, `run`, `getState`, `exportJSON`, `importJSON`.
 - Required gate types: AND, OR, NOT, XOR, NOR, NAND, TOGGLE, LED.
-- Double-buffered tick evaluation (no naive recursive evaluation). No recursion anywhere (including import and delete).
+- Double-buffered tick evaluation; no recursion anywhere (including import and delete).
 - Fixed 20px grid, SVG layers (wires under gates), gates as `<g>` with translate, 12px transparent hit path per wire for click-to-delete.
-- Pointer events with capture; click vs drag threshold 4px. Wiring state machine: idle -> picked output pin -> rubber-band wire -> click input pin to finish; Esc or empty click cancels. Select + Delete/Backspace removes a gate.
+- Pointer events with capture; click vs drag threshold 4px; wiring state machine; Esc/empty click cancels; select + Delete/Backspace removes a gate.
 - HIGH/LOW shown with colour AND line width AND pin fill.
-- Toolbar: place components, Play/Pause/Step, speed slider (1-20 ticks/s, accumulator with max-ticks-per-frame guard), Export/Import JSON, autosave to localStorage (debounced 200ms on graph change, not per tick), presets: Half Adder, SR Latch (seeded), Ring Oscillator.
+- Toolbar: place components, Play/Pause/Step, speed slider (1–20 ticks/s, accumulator with max-ticks-per-frame guard), Export/Import JSON, autosave to localStorage (debounced 200ms on graph change, not per tick), presets: Half Adder, SR Latch (seeded), Ring Oscillator.
 - Import errors shown in the UI.
 
 ## 4. Original requirements (condensed)
 
-- Checkpoint 1 (150): place/drag/wire/delete AND/OR/NOT/XOR/Toggle Input/LED Output on fixed grid; visually distinguish HIGH/LOW on wires, pins, LEDs.
+- Checkpoint 1 (150): place/drag/wire/delete AND/OR/NOT/XOR/Toggle Input/LED Output on a fixed grid; visually distinguish HIGH/LOW on wires, pins, LEDs.
 - Checkpoint 2 (150): double-buffered tick simulation with Play/Pause/Step/Tick Speed; feedback circuits (SR-Latch, oscillator) simulate without stack overflow.
-- Checkpoint 3 (100): export/import circuits as JSON, autosave to localStorage, at least 1 working preset (we provide 3).
-- Technical: no graph libraries; do not use naive recursive getOutput(); use double-buffered tick loop (`stepSimulation`-style example given); deleting a gate cleanly removes all connected wires; zero console errors.
-- README: screenshots/screen recording + answers to Q1 (walk through 2 ticks of SR-Latch referencing actual variables/functions; what breaks without second buffer) and Q2 (everything cleaned up on gate delete; how ID clashes are prevented after import).
+- Checkpoint 3 (100): export/import circuits as JSON, autosave to localStorage, at least 1 working preset (3 provided).
+- Technical: no graph libraries; no naive recursive getOutput(); double-buffered tick loop; deleting a gate cleanly removes connected wires; zero console errors.
+- README: screenshots/recording + Q1 (two-tick SR-latch walk-through with actual variables; what breaks without a second buffer) and Q2 (everything cleaned on gate delete; how ID clashes are prevented after import).
 
 ## 5. UI screenshots
 
-Captured this session from `http://localhost:5173/` (local static server, HTTP 200). Browser console errors observed during capture: **0**. Viewport screenshots (748x502). The toolbar/controls are visible in every shot. Sample content was seeded through the app's own preset buttons (which build circuits via `createCircuit()`/`addGate()`/`addWire()`), not by faking DOM.
+Captured from the local app via in-app browser tools in an earlier session (viewport screenshots, 748x502): `screenshots/ui-main.png` (Half Adder), `screenshots/ui-sr-latch.png` (seeded SR latch), `screenshots/ui-running.png` (ring oscillator running). Console errors during capture: 0. Note: the LED output pin was removed after these captures (LED is terminal), so screenshots are slightly older than the current visuals.
 
-![Half Adder preset loaded (main view with content)](screenshots/ui-main.png)
-*Half Adder preset loaded via "Load Half Adder" button; shows placed gates, wires, and HIGH/LOW pin/wire rendering.*
+![Half Adder preset loaded (main view)](screenshots/ui-main.png)
 
 ![SR-Latch preset loaded (seeded, stable state)](screenshots/ui-sr-latch.png)
-*SR-Latch (NOR) preset loaded via "Load SR-Latch" button; seeded Q=1,Qb=0 holding state.*
 
 ![Ring Oscillator running (Play mode, mid-run)](screenshots/ui-running.png)
-*Ring Oscillator preset loaded, Play pressed, captured mid-run (animated/running state).*
-
-> Note: browser tool access was used for capture; the screenshot files were copied into `screenshots/` and dimensions verified (748x502 each). The running-state shot was taken after clicking Play and waiting ~800ms.
 
 ## 6. Repository layout
 
 | File | Lines | Role |
 |---|---:|---|
 | `index.html` | 37 | Static shell: required toolbar ids/buttons, `#workspace` > `#board` SVG with `#wiresLayer`/`#gatesLayer`, module script `ui.js`, `data:,` favicon. |
-| `style.css` | 170 | Dark IDE theme, 20px CSS grid background, toolbar flex layout, `.gate/.wire/.hit/.pin/.pin-high/.pin-low/.high/.low` styles. |
-| `engine.js` | 343 | DOM-free circuit core (ES module). Graph model, compile/step/run, import/export, no recursion. |
-| `clock.js` | 41 | Injected clock wrapper over `globalThis.setInterval/clearInterval` (no-op safe). |
-| `storage.js` | 23 | Injected localStorage wrapper; try/catch on load/save/JSON. |
-| `messagebus.js` | 37 | Injected pub/sub bus (`on/off/post`), pure JS. |
-| `sim.js` | 150 | Frame-loop simulator (accumulator, 1–20 tps, `maxTicksPerFrame` guard, rAF/setTimeout). |
-| `render.js` | 434 | SVG renderer (DOM). Draws gates/wires/pins/hit paths; rebuilds layers on render. |
-| `interaction.js` | 351 | Pointer/wiring/drag/delete interaction (DOM). |
-| `ui.js` | 291 | UI orchestrator: binds DOM to engine; presets; autosave; import/export. |
-| `test.mjs` | 259 | Node `node:assert` tests (15 assertions). |
-| `latch-demo.mjs` | 28 | CLI tick-table demo for NOR SR latch. |
-| `package.json` | 1 | `{"type":"module"}` for Node ESM resolution. |
-| `README.md` | 158 | Docs + Q1/Q2 + screenshots. |
+| `style.css` | 158 | Dark IDE theme, 20px CSS grid, toolbar flex layout, `.wire.high/.wire.low`, `.gate/.hit/.pin/.high/.low`. |
+| `engine.js` | 431 | DOM-free circuit core (ES module): graph model, dirty-graph compile, double-buffered step/run, import/export, ID safety, no recursion. |
+| `clock.js` | 37 | Injected clock wrapper over `globalThis.setInterval/clearInterval` (no-op safe). |
+| `storage.js` | 22 | Injected localStorage wrapper; try/catch on load/save/JSON. |
+| `messagebus.js` | 32 | Injected pub/sub bus (`on/off/post`), pure JS. |
+| `sim.js` | 143 | Frame-loop simulator (accumulator, 1–20 tps, `maxTicksPerFrame` guard, rAF/setTimeout, pause resets timestamp). |
+| `render.js` | 457 | SVG renderer (DOM): gates with left inputs/right output, wires with exact endpoints + 12px hit paths, rubber band, HIGH/LOW classes. |
+| `interaction.js` | 361 | Pointer/wiring/drag/delete interaction (DOM): pointer capture lifecycle, click-click wiring, 4px threshold. |
+| `ui.js` | 310 | UI orchestrator: binds DOM to engine; presets; autosave; import/export; pause persistence. |
+| `test.mjs` | 855 | Node `node:assert` tests (47). |
+| `latch-demo.mjs` | 23 | CLI tick-table demo for the NOR SR latch. |
+| `package.json` | 3 | `{"type":"module"}` for Node ESM resolution; no dependencies. |
+| `README.md` | 146 | Docs + Q1/Q2 + screenshots. |
 | `screenshots/*.png` | 3 files | UI captures referenced by README/brief. |
 
 ## 7. Architecture
@@ -84,144 +80,139 @@ Captured this session from `http://localhost:5173/` (local static server, HTTP 2
 index.html (static shell, stable ids)
    -> ui.js (DOM wiring only)
         -> engine.js      (DOM-free graph + simulation)  <-- same file imported by test.mjs
-        -> sim.js         (DOM-free-ish loop; uses rAF/setTimeout)  depends on engine.step()
-        -> render.js      (SVG DOM rendering)
+        -> sim.js         (loop; uses rAF/setTimeout)     depends on engine.step()
+        -> render.js      (SVG DOM rendering + pure geometry helpers)
         -> interaction.js (pointer/keyboard DOM events) -> mutates circuit via engine API
         -> storage.js     (injected globalObj.localStorage)
         -> clock.js       (injected globalThis timer)
         -> messagebus.js  (injected pub/sub)
 
-test.mjs / latch-demo.mjs (Node) -> engine.js only
+test.mjs / latch-demo.mjs (Node) -> engine.js, sim.js, render.js (pure helpers), interaction.js (fake DOM)
 ```
 
-Dependency-injection points:
-- `createStorage(globalObj)` — `ui.js` passes `window`.
-- `createClock()` — wraps `globalThis.setInterval/clearInterval`; `ui.js` passes it into `createSimulator`.
-- `createMessageBus()` — created in `ui.js` and used for status posts.
-- `createSimulator({ engine, clock, maxTicksPerFrame, onFrame })` — engine + clock injected.
-- Renderer/interaction receive DOM elements and the circuit/renderer callbacks (UI layer).
+Dependency-injection points: `createStorage(globalObj)` (ui passes `window`), `createClock()`, `createMessageBus()`, `createSimulator({ engine, clock, maxTicksPerFrame, onFrame })`, `createRenderer({...callbacks})`, `createInteraction({ svg, renderer, circuit, onStatus, onChange })`.
 
 ## 8. Core API / data-model contract
 
 ### Engine (`engine.js`)
 
-`createCircuit()` returns an object with:
-- `addGate(type, opts?) -> id|null` (`opts: {x,y,on}`; `on` seeds output value). IDs are `"g" + nextIdVal++`.
-- `addGateWithId(id,type,x,y,on) -> gate|null` (used by import).
-- `removeGate(id) -> boolean`.
-- `addWire(fromPin, toPin) -> wireId|false` (`"gX:out"` -> `"gY:in0|in1"`). Rejects invalid pins; rejects if target input already has a wire.
-- `removeWire(id) -> boolean`.
-- `toggle(id) -> boolean` (flips TOGGLE/output value and writes both compiled buffers immediately).
-- `moveGate(id,x,y) -> boolean` (added for drag; pure data mutation).
-- `compile() -> this` (builds `type[]/src0[]/src1[]` index arrays + `Uint8Array state/next`).
-- `step() -> void` (double-buffer tick; swaps buffers; increments tickCount).
-- `run(n) -> void` (calls `step()` n times).
-- `getState() -> number[]` (copy of current `state` buffer, insertion order).
-- `getTick() -> number`.
-- `exportJSON() -> {v:1,nextId,gates,wires}`.
+`createCircuit()` returns:
+- `addGate(type, opts?) -> id|null` (`opts: {x,y,on}`; `on` seeds output). IDs `"g" + counter`, collision-skipping and safe-integer guarded.
+- `addGateWithId(id,type,x,y,on) -> gate|null` (strict: `g<number>` safe-integer id, finite numeric x/y, numeric 0/1 on).
+- `removeGate(id) -> boolean` (removes gate, attached wires, wireByTo entries, runtime value; marks dirty).
+- `addWire(fromPin, toPin) -> wireId|false`; `addWireWithId(id, from, to)` (preserves imported wire ids); `removeWire(id)`.
+- `toggle(id) -> boolean` (only TOGGLE gates; flips value and writes both buffers immediately, or just the per-gate value when dirty).
+- `moveGate(id,x,y)`.
+- `compile() -> this` (rebuilds index arrays; seeds from latest per-gate values by id; sets `compiledDirty=false`).
+- `step()` (double-buffered tick; swaps; syncs changed gate values to `values`/`gate.on`).
+- `run(n)`, `getState()` (compiles when dirty; returns a copy), `getTick()`.
+- `exportJSON() -> {v:1,nextId,gates,wires}` (gates include `out` and current `on`).
 - `importJSON(str) -> {circuit, warnings[]}`.
-- Also exposed (used by UI/tests): `isInputPin`, `isOutputPin`, `hasWireFor`, `setNextId`.
+- Also exposed: `isInputPin`, `isOutputPin` (LED is terminal → false), `hasWireFor`, `setNextId`.
 
 Data model:
-- Gate: `{id,type,x,y,on}` in `Map` (insertion order = state order).
-- Wire: `{id,from,to}` in `Map`; `wireByTo` maps input pin -> wireId.
-- Pins: output `"<id>:out"`; inputs per type: AND/OR/XOR/NOR/NAND => `in0,in1`; NOT/LED => `in0`; TOGGLE => none.
-- Unconnected input reads as `0` (`src = -1`). Self-loop allowed.
-- `evalGate` is pure switch; LED/TOGGLE handled specially in `step()`.
+- Gate: `{id,type,x,y,on}` in a `Map` (insertion order = state order).
+- Wire: `{id,from,to}` in a `Map`; `wireByTo` maps input pin → wire id.
+- Pins: output `"<id>:out"`; inputs per type: AND/OR/XOR/NOR/NAND → `in0,in1`; NOT/LED → `in0`; TOGGLE → none.
+- Unconnected input reads `0` (`src = -1`). Self-loops allowed. One wire per input pin; outputs fan out.
+- `evalGate` is a pure switch; TOGGLE/LED handled specially in `step()`.
 
 Code essence (actual):
-- `step()`: pass 1 computes `next[i] = evalGate(type, state[src0], state[src1])` for non-TOGGLE gates (TOGGLE preserved); pass 2 makes LED passive (`next[i] = next[srcOfInput]`); swaps `state/next`; `tickCount++`. No recursion.
-- `removeGate()`: deletes gate/values and iterates wires to delete any wire referencing the gate id, also deleting from `wireByTo`.
-- `importJSON()`: JSON.parse in try/catch; schema validation (`v===1`, arrays); drops invalid/unknown/duplicate gates, dangling wires, duplicate input-pin wires with warnings; computes `nextId = max(maxNumericId+1, file.nextId)`; returns new circuit.
+- `step()`: pass 1 computes `next[i] = evalGate(type, state[src0], state[src1])` for non-TOGGLE gates (TOGGLE preserved); pass 2 makes LED passive (`next[i] = next[srcOfInput]`); swaps `state/next`; syncs changed values into `values`/`gate.on`; `tickCount++`. No recursion.
+- `compile()`: called lazily when `compiledDirty`; rebuilds `type[]/src0[]/src1[]/state/next` and per-id index maps, seeding each gate from `values`/`gate.on` (never from stale buffer positions).
+- `removeGate()`: deletes gate/values and every wire referencing the gate id (also from `wireByTo`).
+- `importJSON()`: JSON.parse in try/catch; schema (`v===1`, arrays); drops invalid/unknown/duplicate gates, non-`g<number>` ids, unsafe suffixes, non-finite coordinates, non-0/1 `on`, dangling wires, duplicate wire ids, duplicate input connections; warns instead of `console.error`; `nextId = max(maxNumericId+1, file.nextId)` with safe-integer clamping.
 
 ## 9. UI contract
 
 Stable IDs (all present in `index.html`): `#toolbar`, `#btnPresetHalfAdder`, `#btnPresetSR`, `#btnPresetRing`, `#btnAddAND`, `#btnAddOR`, `#btnAddNOT`, `#btnAddXOR`, `#btnAddToggle`, `#btnAddLED`, `#btnPlay`, `#btnPause`, `#btnStep`, `#speedSlider`, `#btnExport`, `#btnImport`, `#fileInput`, `#importStatus`, `#workspace`, `#board`, `#wiresLayer`, `#gatesLayer`.
 
-Classes used by renderer/CSS: `.gate`, `.wire`, `.hit`, `.pin`, `.pin-high`/`.pin-low` (CSS), `.high`/`.low` (CSS + pin visual circles), `.rubber` (temporary wire), `.pin-hit` (transparent pin hit targets). `data-*`: `data-gate-id`, `data-wire-id`, `data-pin`, `data-component`.
+Classes: `.gate`, `.wire` (+ `.high`/`.low`), `.hit`, `.pin` (+ `.high`/`.low`), `.pin-hit`, `.rubber`. Data attributes: `data-gate-id`, `data-wire-id`, `data-pin`, `data-component`.
 
-Wiring state machine (`interaction.js`): `idle` -> `pickedOutput` on output-pin pointerdown -> rubber band follows pointer -> pointerup on valid input pin calls `addWire()` and resets; Esc / empty click cancels; clicking same output keeps pending, different output switches. Wire hit deletes wire. Gate body click selects; TOGGLE click toggles. Drag threshold 4px (gate drag moves on 20px grid via `moveGate()`; wiring uses click-click completion). Pointer capture used on pointerdown.
+Wiring state machine (`interaction.js`): `idle` → pointerdown on output pin → `pickedOutput` (rubber band follows) → click valid input pin → `addWire()`, idle. Esc / empty canvas cancels. Normal pointerup clears `activePointerId`, so the implicit `lostpointercapture` after release is ignored and pending wiring survives; an unexpected `lostpointercapture` while a pointer is active cancels. `pointercancel`/window blur clear stale state. Gate click selects; TOGGLE click toggles; drag >4px moves on the 20px grid; Delete/Backspace removes the selected gate.
 
-Rendering (`render.js`): clears/rebuilds layer children every render; draws wires under gates (wires into `#wiresLayer`, gates into `#gatesLayer`); wire stroke color/width reflects source value (HIGH red/thick, LOW gray/thin); pins have fill color and class; each wire has a transparent `.hit` path (`stroke-width: 12`, `pointer-events: stroke`). Rubber band drawn/cleared as needed.
+Rendering (`render.js`): every render clears and rebuilds both layers from `getGates/getWires/getValues`; wires under gates; wire stroke colour+width from the source value via classes; pins have fill + class; each wire has a transparent `.hit` path (`stroke-width: 12`, `pointer-events: stroke`) sharing the visible line's endpoints; rubber band replaces the previous band.
 
-Simulation/UI (`ui.js`): `createSimulator` with `maxTicksPerFrame:5`; speed slider clamps 1-20; Play calls `sim.start()`, Pause `sim.stop()`, Step calls `sim.step()` + render. `onFrame` renders only (no autosave). Autosave is debounced 200ms via `setTimeout` and triggered by graph-change refreshes (`scheduleAutosave()`), not per tick. Storage load validates shape (`saved && typeof saved === 'object' && Array.isArray(saved.gates)`) before import. Import errors/warnings surfaced to `#importStatus`.
+Simulation/UI (`ui.js`): `createSimulator` with `maxTicksPerFrame: 5`; speed slider 1–20; Play/Pause/Step; `onFrame` renders only (no autosave per tick); autosave debounced 200ms on graph change and persisted once on Pause; storage load validates shape before import; import errors/warnings surface in `#importStatus`.
 
 ## 10. Tests
 
-Command: `node test.mjs` (exit 0 on pass, exit 1 on any failure). Verified output this session:
+Command: `node test.mjs` (exit 0 on pass, exit 1 on any failure). Latest verified output: `PASS 47 FAIL 0` (exit 0).
 
-```text
-PASS 1. NOR latch, symmetric all-zero start oscillates 11 00 11 00
-PASS 2. NOR latch, S=1 from zeros: 11 00 10; release S: 10 10 10 (holds)
-PASS 2b. NOR latch, R=1: settles Q=0 and holds; release R holds
-PASS 3. NOR latch seeded with out Q=1,Qb=0, S=R=0: 10 forever
-PASS 4. S=R=1 then both released: metastable 00 11 00 11
-PASS 5. OR+NOT latch settles: S=1 -> Q=1 holds; R=1 -> Q=0 holds
-PASS 6. in-place (single-buffer) variant is order-dependent: order A,B -> 10; B,A -> 01
-PASS 7. half adder truth table correct after 1 tick (zero-delay toggles, passive LED)
-PASS 8. NOT gate wired to its own input alternates every tick
-PASS 9. delete an AND gate with 3 wires attached: exactly the other 1 wire remains, zero dangling references
-PASS 10. import file with nextId=3 but max id 12, then addGate: new id is g13
-PASS 11. 100,000 ticks of a 500-gate random graph finish without stack overflow in < 2 seconds
-PASS 12a. export then import round-trips to an identical graph
-PASS 12b. corrupted JSON returns warnings and an empty circuit
-PASS 12c. import drops unknown types, dangling wires and duplicate input wires with warnings
-----
-PASS 15 FAIL 0
-```
-
-What each test asserts (intent): 1-4 NOR SR-latch feedback/metastability/seeded hold behavior; 5 OR+NOT latch settles/holds; 6 documents in-place single-buffer order dependence (counter-example) vs double-buffer; 7 half-adder truth table after 1 tick with zero-delay toggles and passive LED; 8 NOT self-loop oscillation; 9 delete cleans attached wires leaving unrelated wire and no dangling refs; 10 import nextId rule prevents clashes; 11 100k ticks / 500-gate graph no stack overflow and under 2s; 12a export/import round-trip identical; 12b corrupted JSON => warnings + empty circuit; 12c invalid/duplicate/dangling import entries dropped with warnings.
+Coverage groups:
+- 1–8: NOR/OR-NOT latch feedback, metastability, seeded hold, in-place counter-example (with asserted engine sequence), half-adder truth table, NOT self-loop.
+- 9: gate deletion removes attached wires only.
+- 10: import nextId rule.
+- 11: 100,000 ticks of a 500-gate AND chain (499 wires) < 2s, no stack overflow.
+- 12a–c: export/import round-trip; corrupted JSON; drops of unknown types/dangling/duplicate inputs.
+- 13–16: dirty-graph invalidation on add gate/wire/remove gate/wire.
+- 17–19: runtime state persistence through export/import and compile.
+- 20: simulator pause/resume does not accumulate paused time (fake clock).
+- 21: g<number> id + nextId validation.
+- 22a–b: wire id preservation after deleting a middle wire; duplicate wire ids.
+- 23: wire HIGH/LOW styling via classes.
+- 24: pin separation + wire endpoints from both gates x/y.
+- 25: unconnected input reads LOW.
+- 26–30: pointer-capture lifecycle, click-click wiring, unexpected loss, cancel, interrupted drag, Escape (fake-DOM harness).
+- 31–35: toggle persistence across dirty-graph recompilation sequences and export.
+- 36–38: invalid `on`, invalid coordinates, unsafe ids/nextId.
+- 39: imported wire ids + auto sequence continuation.
+- 40: LED cannot be a wire source (engine + import).
+- 41: `toggle()` rejects non-TOGGLE gates.
+- 42–43: MAX_SAFE_INTEGER gate/wire id counter boundaries.
 
 ## 11. Recent fixes (regression targets)
 
-- **Engine import used outer-circuit pin/wire maps (`wireByTo`) instead of the imported circuit.** Symptom: round-trip import reported "Dropped duplicate input wire" for valid wires. Root cause: validation referenced closure `wireByTo` (outer circuit) not `c`. Fix: added `hasWireFor()`/used `c.isOutputPin/isInputPin/hasWireFor`; added `setNextId()` and corrected nextId calculation to `max(maxNumericId+1, file.nextId)`.
-- **Test harness string/format mismatch.** Symptom: failing comparisons like `2 !== '11'`. Root cause: test helper pushed numbers/booleans instead of `'0'/'1'` strings. Fix: normalized helper output.
-- **`run()` called `step()` without binding / wrong `this`.** Symptom: 100k-tick test crashed. Fix: `for (...) this.step();`.
-- **Wiring click-click canceled on pointerup.** Symptom (reasoned during integration): first output-pin click would reset on pointerup. Fix: pointerup on same output pin keeps `pickedOutput`; empty click / Esc cancels; input-pin click completes.
-- **Renderer stale registry on circuit replacement / delete.** Symptom risk: deleted/moved gates lingering or wrong positions. Fix: renderer supports `getGates()` as source of truth and resets rubber on clear; drag updates `moveGate()` then re-renders.
-- **Rubber band stale after render clear.** Fix: `rubberEl = null` on render clear.
-- **Interaction did not notify UI on mutations.** Fix: `onChange` callback; UI refreshes/autosaves on graph changes.
+- **Pointer capture cancelled click-click wiring:** `lostpointercapture` cancelled `pickedOutput` after normal release. Fix: `pointerup` clears `activePointerId`; `lostpointercapture` cancels only when a pointer is still active; pointercancel/blur clear stale state; cancelled drags persist via `onChange`.
+- **Dirty-graph toggle lost:** `compile()` restored stale buffer values over newer toggles. Fix: seed from authoritative `values`/`gate.on`.
+- **Stacked rubber bands:** `rubber()` appended a line per pointer move without removing the old one. Fix: replace previous band.
+- **Unsafe ID counter boundary:** `g`/`w` at MAX_SAFE_INTEGER could make the next-id counter unsafe. Fix: safe-integer guards, collision-skipping generators, import warning + generator reset.
+- **LED as wire source:** LED `:out` was accepted as an output pin, making LED→LED order-dependent. Fix: `isOutputPin` rejects LED; renderer omits the LED output pin; import drops such wires.
+- **`toggle()` accepted any gate:** now TOGGLE-only.
+- **Test 6 sequence was computed but never asserted** (and was numeric, not strings): now asserted `['11','00','11','00']`.
+- **Test 11 title claimed a random graph** but builds an AND chain: renamed.
 
-Look-alike areas to re-check: any other place comparing gate/wire ownership across circuits; any render path that assumes registry order without syncing; any autosave path firing per tick; import merge vs replace semantics.
+Look-alike areas to re-check: pin overlap when gates are placed 40px apart (pins can coincide visually), import merge-vs-replace semantics, autosave timing.
 
 ## 12. Intentional deviations & judgment calls
 
-- **`step()` named `step()` (not `stepSimulation`)**: the task's example shows `stepSimulation(gates,wires)`; the required API names `step()`. README maps the example to the actual `step()` function and shows equivalent logic.
-- **Extra engine methods** (`moveGate`, `isInputPin/isOutputPin/hasWireFor/setNextId/addGateWithId`, `getTick`): additive, used by UI/import/drag; required methods all present.
-- **`toggle()` semantics:** implemented as flip (0↔1) writing both buffers immediately; release is another toggle. Documented (matches tests).
-- **LED passive same-tick display:** LED copies its input's *new* value during the step (pass 2) so a half-adder settles in 1 tick as specified.
-- **Preset count:** 3 presets provided (Half Adder, SR Latch seeded, Ring Oscillator) — exceeds "at least 1".
-- **Placement UI:** buttons place gates at staggered grid positions; gates can then be dragged on the 20px grid. (Spec says "place, drag..." — dragging/moving is supported; there is no drag-from-palette ghost.)
-- **SR latch symmetric 00 start oscillates 11,00,...** This is documented and asserted by tests (physical/metastable behavior of simultaneous evaluation) — not "fixed".
-- **Browser automation not re-run after screenshot capture:** browser tool namespace became unavailable mid-session after screenshots were already saved; console error count was observed as 0 at page load before that.
+- `step()` (not `stepSimulation`) is the required API name; README maps the challenge example to it.
+- Extra engine methods (`moveGate`, `isInputPin/isOutputPin/hasWireFor/setNextId/addGateWithId/addWireWithId`, `getTick`) are additive.
+- `toggle()` semantics: flip 0↔1, TOGGLE gates only, both buffers written immediately (release = toggle again).
+- LED is passive and a terminal output (no usable output pin).
+- Missing (undefined) `x`/`y`/`on` in imported gates default to 0; present-but-invalid values are rejected.
+- Three presets (Half Adder, SR Latch seeded, Ring Oscillator) exceed the minimum of one.
+- Placement is button-based (staggered grid), then gates are draggable; no palette ghost.
+- SR latch symmetric `00` start oscillates `11,00,...` — documented and asserted, not "fixed".
+- Interaction regressions are fake-DOM tests in Node; the real-browser wiring smoke test was performed separately with the in-app browser (real input events after temporarily adding accessibility attributes to SVG pins).
 
 ## 13. Audit checklist
 
 ### Core logic
-- [ ] `engine.js` exports/contains required API (`createCircuit`, add/remove gate/wire, toggle, compile, step, run, getState, exportJSON, importJSON) and runs in Node.
-- [ ] `step()` is double-buffered (reads only `state`, writes only `next`, then swaps) and has no recursion.
-- [ ] TOGGLE is zero-delay (both buffers) and LED is passive as documented; confirm this matches intended grading.
-- [ ] `removeGate()` removes all wires referencing the gate (no dangling wireByTo/wires entries).
-- [ ] `importJSON()` handles invalid JSON/schema, unknown types, dangling wires, duplicate input wires; returns warnings; no `console.error`.
-- [ ] `nextId` rule prevents ID clashes after import (`max(maxNumericId+1, file.nextId)`).
-- [ ] Feedback circuits (SR latch / ring oscillator / NOT self-loop) do not overflow stack.
+- [ ] Required API present and runs in Node.
+- [ ] `step()` double-buffered, no recursion; TOGGLE zero-delay; LED passive.
+- [ ] Dirty-graph invalidation on every topology mutation; runtime values preserved by id.
+- [ ] `removeGate()` removes all attached wires (no dangling entries).
+- [ ] `importJSON()` validates ids/coords/on/nextId/wires; returns warnings; no `console.error`.
+- [ ] LED cannot be a wire source; `toggle()` only on TOGGLE.
+- [ ] ID counters guard against unsafe integers.
+- [ ] Feedback circuits don't overflow.
 
 ### UI / browser behavior
-- [ ] Page loads with zero console errors (favicon present, no missing assets).
-- [ ] Fixed 20px grid visible; SVG has wires layer under gates layer.
-- [ ] Can place AND/OR/NOT/XOR/Toggle/LED, drag gates, wire output->input, delete wire by click, delete selected gate with Delete/Backspace.
-- [ ] Wiring state machine: output click starts rubber band, input click completes, Esc/empty click cancels; 4px drag threshold.
-- [ ] HIGH/LOW visually distinct by colour + line width + pin fill.
-- [ ] Play/Pause/Step and speed slider (1-20) work; running mode animates.
-- [ ] Export downloads JSON; import loads and shows warnings/errors in `#importStatus`.
-- [ ] Autosave restores after reload (localStorage key `gatecraft-autosave`), debounced on graph changes.
+- [ ] Page loads with zero console errors (favicon present).
+- [ ] 20px grid; wires layer under gates layer.
+- [ ] Place/drag/wire/delete gates; wiring click-click; Esc/empty click cancels; 4px threshold.
+- [ ] HIGH/LOW distinct by colour, width and pin fill.
+- [ ] Play/Pause/Step and speed slider work; feedback circuits animate.
+- [ ] Export/import round-trips; import errors shown in `#importStatus`.
+- [ ] Autosave restores after reload; persists once on pause.
 - [ ] Presets load: Half Adder, SR Latch (seeded), Ring Oscillator.
 
 ### Repo / hygiene
-- [ ] `node test.mjs` passes (15/15) and exits non-zero on failure.
-- [ ] No frameworks/CDN/build step/package runtime deps.
-- [ ] Required stable IDs present in `index.html`.
-- [ ] README contains tick-loop explanation, JSON schema, Q1/Q2, and screenshots.
+- [ ] `node test.mjs` passes (47/47) and exits non-zero on failure.
+- [ ] No frameworks/CDN/build step/runtime dependencies.
+- [ ] Required stable IDs present.
+- [ ] README includes tick loop (with dirty-graph recompilation), JSON schema, import validation, pointer lifecycle, Q1, Q2, screenshots.
 
 **Rule:** for each area, explicitly state "no issues found" if none are found. Flag any ID/function/data-shape change as breaking.
 
@@ -229,7 +220,7 @@ Look-alike areas to re-check: any other place comparing gate/wire ownership acro
 
 # GateCraft (Lite) â€” Script Wars 2026
 
-A vanilla HTML/CSS/JS digital logic simulator (no frameworks, no build step, no CDN). Deploy as static files to Vercel.
+A vanilla HTML/CSS/JS digital logic simulator (no frameworks, no build step, no CDN). Deploy as static files (GitHub Pages or Vercel).
 
 ## Run locally
 
@@ -241,13 +232,13 @@ npx serve .
 
 Open `http://localhost:5173`.
 
-## Tests (Phase 1 engine)
+## Tests
 
 ```bash
 node test.mjs
 ```
 
-Prints `PASS/FAIL` per test and exits non-zero on failure. Also:
+47 tests (47 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation, counter boundaries, simulator pause/resume, pin/wire geometry, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
 
 ```bash
 node latch-demo.mjs
@@ -263,7 +254,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 - Delete a wire by clicking it (12px transparent hit path). Select a gate and press Delete/Backspace to remove it.
 - HIGH/LOW shown by **colour + line width + pin fill**.
 - Double-buffered tick simulation with **Play / Pause / Step** and a speed slider (1â€“20 ticks/s, accumulator with a max-ticks-per-frame guard).
-- Export/Import JSON, autosave to `localStorage` (debounced 200ms on graph changes, not per tick).
+- Export/Import JSON, autosave to `localStorage` (debounced 200ms on graph changes, persisted once on pause, never per tick).
 - Presets: **Half Adder**, **SR Latch (seeded)**, **Ring Oscillator**.
 
 ## Files
@@ -275,7 +266,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 - `render.js` â€” SVG renderer (gates as `<g transform="translate(x,y)">`).
 - `interaction.js` â€” pointer events + wiring state machine.
 - `ui.js` â€” DOM wiring / toolbar / presets / autosave.
-- `test.mjs` â€” node:assert tests. `latch-demo.mjs` â€” CLI tick-table demo.
+- `test.mjs` â€” 47 node:assert tests (engine + interaction harness). `latch-demo.mjs` â€” CLI tick-table demo.
 
 ## Tick loop (double-buffered, feedback-safe)
 
@@ -286,7 +277,7 @@ Core function: `step()` in `engine.js` (compiled by `compile()`).
 ```js
 // engine.js â€” step() (simplified)
 function step() {
-  if (!this.state) this.compile();
+  if (compiledDirty || !this.state) this.compile(); // lazy recompile
   const s = this.state;      // previous tick (read-only during evaluation)
   const n = this.next;       // next tick (write-only during evaluation)
   const ty = this.type, src0 = this.src0, src1 = this.src1;
@@ -305,17 +296,40 @@ function step() {
   }
   // swap buffers
   const tmp = s; this.state = n; this.next = tmp;
+  // keep the authoritative per-gate values in sync (only changed gates)
+  for (let i = 0; i < this.state.length; i++) {
+    const nv = this.state[i], g = compiledGates[i];
+    if (g.on !== nv) { g.on = nv; values.set(compiledIds[i], nv); }
+  }
   tickCount++;
 }
 ```
 
 Key model decisions (match the engine/tests):
 - Gates are compiled into index arrays: `type[]`, `src0[]`, `src1[]` (`-1` = unconnected = `0`) and two `Uint8Array`s `state`/`next`. Wires carry no state; a wire value is the source gate's output.
-- **TOGGLE** is a zero-delay source: `toggle(id)` flips the value and writes both buffers immediately. **LED** is passive (displays its input's current value, no delay).
+- **TOGGLE** is a zero-delay source: `toggle(id)` flips the value and writes both buffers immediately (or just the per-gate value when the graph is dirty). **LED** is passive (displays its input's current value, no delay).
 - `compile()`/`step()`/`importJSON()`/delete are all iterative (no recursion).
 - Self-loops are allowed. An input pin accepts at most one wire; an output fans out.
 
-The UI tick loop (`sim.js`, `createSimulator`) uses an accumulator at 1â€“20 ticks/s with a `maxTicksPerFrame` guard so the tab can't spiral.
+### Dirty-graph recompilation
+
+- Every topology mutation (`addGate`, `addGateWithId`, `addWire`, `addWireWithId`, `removeWire`, `removeGate`) sets `compiledDirty = true`.
+- `getState()` and `step()` call `compile()` only when dirty (or not compiled yet).
+- `compile()` rebuilds `type[]`, `src0[]`, `src1[]`, `state`, `next`, `compiledIds`, `compiledGates`, `compiledIndex` from the live graph, seeding each gate from its **latest per-gate runtime value** (`values` Map / `gate.on`, which are updated after every tick and by `toggle()`). Stale `state` buffer values are never used to override newer runtime changes (e.g. a toggle made while the graph was dirty).
+- `values`/`gate.on` are authoritative: synchronized after every completed tick (changed gates only) and by `toggle()`, so `exportJSON()` always captures current outputs even without a recompile.
+
+The UI tick loop (`sim.js`, `createSimulator`) uses an accumulator at 1â€“20 ticks/s with a `maxTicksPerFrame` guard so the tab can't spiral. `stop()` resets the previous-frame timestamp, so a long pause is not accumulated on resume (the fractional sub-tick accumulator is preserved). Pausing the UI persists the circuit to `localStorage` once.
+
+## Interaction: wiring and the pointer-capture lifecycle
+
+`interaction.js` implements the wiring state machine:
+
+- `idle` â†’ pointer down on an **output** pin â†’ `pickedOutput` (rubber-band preview follows the pointer) â†’ click a valid **input** pin â†’ `addWire()`, back to `idle`.
+- Wiring is click-to-click (two separate press/release gestures), not press-drag-release. Escape, an empty-canvas click, `pointercancel`, or window blur cancels it.
+- `pointerdown` captures the pointer on the `<svg>` (`setPointerCapture`), so moves keep arriving even outside the pin.
+- **Normal release:** `pointerup` clears `activePointerId`; the browser then implicitly releases capture and emits `lostpointercapture`. That event is ignored because no pointer is active, so the pending `pickedOutput` survives the first click.
+- **Unexpected capture loss:** if `lostpointercapture` arrives while `activePointerId` is still set (capture lost mid-gesture), the gesture is cancelled safely. `pointercancel` and window blur also cancel and clear stale pointer state; a cancelled drag persists any already-made gate movement through `onChange`.
+- 4px click-vs-drag threshold; dragging a gate snaps it to the 20px grid (`moveGate`). Delete/Backspace removes the selected gate (and all attached wires).
 
 ## JSON schema
 
@@ -336,10 +350,19 @@ The UI tick loop (`sim.js`, `createSimulator`) uses an accumulator at 1â€“2
 - `v` must be `1`. `gates`/`wires` are arrays.
 - Gate: `id` (`"g<number>"`), `type` (`AND|OR|NOT|XOR|NOR|NAND|TOGGLE|LED`), `x,y` (number), `out` (`"<id>:out"`), `on` (0/1, the saved output value so a latch reloads holding its state).
 - Wire: `id`, `from` (`"<gateId>:out"`), `to` (`"<gateId>:in0|in1"`). An input accepts at most one wire.
-- `importJSON(str)` (`engine.js`) validates the schema, drops unknown types / dangling wires / duplicate input wires and returns `{ circuit, warnings[] }` (never `console.error`). Corrupted JSON / bad schema returns warnings and an empty circuit.
-- `nextId` rule on import: `nextId = max(max numeric gate id + 1, file.nextId)` so imported IDs never clash with newly placed gates.
 
-## README Question 1 â€” SR latch, two ticks (and why double-buffering matters)
+### Import validation and ID safety
+
+`importJSON(str)` (`engine.js`) returns `{ circuit, warnings[] }` and never calls `console.error`:
+
+- **Gate state:** `on` must be the numeric value `0` or `1`. Strings (`"0"`, `"1"`), booleans, `null` and other numbers are rejected with a warning (no truthy string can become HIGH). A missing `on` defaults to `0`.
+- **Coordinates:** `x`/`y` must be finite numbers when present; `NaN`, `Infinity`, `null` (what NaN becomes in JSON) and strings are rejected with a warning instead of being coerced to `0`. Missing coordinates default to `0` for legacy files.
+- **Gate IDs:** must match `g<number>` with a safe-integer suffix; unsafe numbers are rejected. Duplicate IDs are dropped.
+- **`nextId`:** must be a positive safe integer (`Number.isSafeInteger`); otherwise it is warned about and recomputed. Effective rule: `nextId = max(max numeric gate id + 1, file.nextId)`, so new gate IDs can never collide with imported ones.
+- **Wire records:** IDs must be non-empty strings, duplicates are rejected, dangling endpoints and duplicate input connections are dropped, and valid imported wire IDs are preserved exactly (the auto-ID sequence continues after the max imported `w<number>`).
+- Corrupted JSON or a wrong schema (`v !== 1`, non-array gates/wires) returns warnings and an empty circuit.
+
+## Q1 â€” SR latch, two ticks (and why double-buffering matters)
 
 Reference: `step()` in `engine.js` (above). Latch built as `NOR(R, Qb) -> Q`, `NOR(S, Q) -> Qb` with `TOGGLE` sources S,R (see `buildPresetSR()` in `ui.js` and the `norLatch()` helper in `test.mjs`).
 
@@ -352,7 +375,7 @@ This is exactly what `latch-demo.mjs` / `test.mjs` exercise (see test 2: after t
 
 **What would break with a single buffer (in-place updates)?** Order-dependence. `test.mjs` test 6 documents the counter-example: two cross-coupled inverters A,B evaluated in-place from `(0,0)` give `10` if evaluated A then B, but `01` if evaluated B then A â€” because the second gate reads the *already-updated* value of the first. The double-buffered `step()` computes every `next[i]` from the same immutable `state[]` snapshot and only then swaps, so the result is independent of gate order. A naive recursive/in-place evaluator would also recurse forever on feedback cycles; `step()` never recurses.
 
-## README Question 2 â€” Deleting a gate (cleanup) and ID safety on import
+## Q2 â€” Deleting a gate (cleanup) and ID safety on import
 
 Reference: `removeGate(id)` in `engine.js`, and `interaction.js` / `ui.js`.
 
@@ -370,10 +393,13 @@ Reference: `removeGate(id)` in `engine.js`, and `interaction.js` / `ui.js`.
 
 ## Notes / deviations
 
-- `toggle(id)` flips (0â†”1) and writes both buffers immediately (zero-delay source). Release = toggle again.
+- `toggle(id)` only accepts TOGGLE gates; it flips (0â†”1) and writes both buffers immediately (zero-delay source). Release = toggle again.
+- LED is a terminal output indicator: it has an input pin but no usable output pin, so it can never be the source of a wire (keeps simulation order-independent).
 - The NOR SR latch symmetric all-zero start oscillates `11 00 11 00â€¦` (documented, not â€œfixedâ€) because both NORs read the same previous-tick snapshot.
 - Test 6â€™s in-place counter-example is demonstrated as a small local single-buffer simulation (order-dependent) alongside the engineâ€™s order-independent double-buffer result.
-- Node server for local hosting: `node -e "..."` static server used during development (no dependency).
+- Missing (undefined) `x`/`y`/`on` in imported gates default to `0`; present-but-invalid values are rejected (see import validation). This keeps old saved files loadable.
+- Component placement is button-based (staggered grid positions), then gates are draggable. There is no drag-from-palette ghost.
+- Node server for local hosting: a dependency-free `node` static server was used during development.
 
 ## Demo / screenshots
 
@@ -390,4 +416,3 @@ CLI tick table (also screenshot-friendly):
 ```bash
 node latch-demo.mjs
 ```
-
