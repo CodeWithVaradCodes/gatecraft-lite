@@ -1,4 +1,4 @@
-﻿# Audit Brief — GateCraft (Lite)
+# Audit Brief — GateCraft (Lite)
 
 ## 1. How to use this brief
 
@@ -13,10 +13,10 @@
 - **What it is:** a browser-based fixed-grid digital circuit workbench. Users place/drag/wire/delete logic gates, simulate feedback circuits with a double-buffered tick engine, and save/load circuits as JSON + localStorage autosave. The UI shell provides a component palette, an evaluation inspector, fit-to-view, a status pill with tick readout, Play/Pause/Step and a speed slider.
 - **Repo:** https://github.com/CodeWithVaradCodes/gatecraft-lite
 - **Branch / sync:** `main`.
-- **Commit at brief generation:** `41fce4d` ("Adopt v2 UI (static shell, inspector, fit-to-view) while preserving all backend logic: pointer-capture fix, dirty-graph state, strict import, 47 tests"). The brief-update commit itself is a docs-only follow-up; use `git log -1 -- AUDIT_BRIEF_FOR_AI.md` for its own SHA.
+- **Commit at brief generation:** `a595d62` ("Fix audit findings: SVG-space grid, non-scaling hit targets, panel-aware Fit, collapsible palette, strict addGate on-validation, placement/fit regression tests (50 tests)"). The brief-update commit itself is a docs-only follow-up; use `git log -1 -- AUDIT_BRIEF_FOR_AI.md` for its own SHA.
 - **How to run locally:** serve the folder with any static server (no build step), e.g. `python -m http.server 5173`. Verified: `http://localhost:5173/` returns HTTP 200.
 - **How to run tests:** `node test.mjs` (Node.js, `node:assert` only).
-- **Current test result (verified in this session):** **47 PASS / 0 FAIL, exit code 0.**
+- **Current test result (verified in this session):** **50 PASS / 0 FAIL, exit code 0.**
 - **Deploy target:** GitHub Pages (legacy build from `main` root, `.nojekyll` present) at https://codewithvaradcodes.github.io/gatecraft-lite/ . Vercel also works as pure static hosting.
 
 ## 3. Hard rules / constraints (judge against these)
@@ -58,20 +58,20 @@ Captured from the local app via in-app browser tools this session (viewport scre
 
 | File | Lines | Role |
 |---|---:|---|
-| `index.html` | 98 | Static shell: toolbar, workspace SVG (`#board` > `#viewport` > `#wiresLayer`/`#gatesLayer`), inspector panel, transport bar; links `style.css`, loads `ui.js`; `data:,` favicon. No CDN fonts. |
-| `style.css` | 269 | Light IDE theme, 20px dot grid, toolbar/palette/inspector/transport styles, `.wire.high/.wire.low` state classes. |
-| `engine.js` | 439 | DOM-free circuit core (ES module): graph model, dirty-graph compile, double-buffered step/run, import/export, ID safety, no recursion. |
+| `index.html` | 104 | Static shell: toolbar, workspace SVG (`#board` > `#viewport` > SVG grid + `#wiresLayer`/`#gatesLayer`), inspector panel, transport bar; links `style.css`, loads `ui.js`; `data:,` favicon. No CDN fonts. |
+| `style.css` | 272 | Light IDE theme, toolbar/palette/inspector/transport styles, `.wire.high/.wire.low` state classes. |
+| `engine.js` | 448 | DOM-free circuit core (ES module): graph model, dirty-graph compile, double-buffered step/run, import/export, ID safety, no recursion. |
 | `clock.js` | 37 | Injected clock wrapper over `globalThis.setInterval/clearInterval` (no-op safe). |
 | `storage.js` | 22 | Injected localStorage wrapper; try/catch on load/save/JSON. |
 | `messagebus.js` | 32 | Injected pub/sub bus (`on/off/post`), pure JS. |
 | `sim.js` | 143 | Frame-loop simulator (accumulator, 1–20 tps, `maxTicksPerFrame` guard, rAF/setTimeout, pause resets timestamp). |
-| `render.js` | 449 | SVG renderer (DOM): gate icons, left inputs / right output per layout, wires with both-gate endpoints + 12px hit paths, rubber band (single, replaced), pure exported geometry/value helpers. |
+| `render.js` | 456 | SVG renderer (DOM): gate icons, left inputs / right output per layout, wires with both-gate endpoints + non-scaling 12px hit paths, rubber band (single, replaced), pure exported geometry/value helpers. |
 | `interaction.js` | 363 | Pointer/wiring/drag/delete interaction (DOM): pointer-capture lifecycle, click-click wiring, 4px threshold, `onSelect` for the inspector. |
-| `ui.js` | 277 | UI orchestrator: renderer/sim/interaction wiring, presets, fit-to-view, inspector sync, tick/run/speed readouts, autosave (+ pause persistence), import/export. |
-| `test.mjs` | 862 | Node `node:assert` tests (47). |
+| `ui.js` | 334 | UI orchestrator: renderer/sim/interaction wiring, presets, panel-aware fit-to-view, palette/inspector collapse, inspector sync, tick/run/speed readouts, autosave (+ pause persistence), import/export; exports pure `placementPosition`, `gateLayoutSize`, `computeFitViewBox`. |
+| `test.mjs` | 934 | Node `node:assert` tests (50). |
 | `latch-demo.mjs` | 23 | CLI tick-table demo for the NOR SR latch. |
 | `package.json` | 3 | `{"type":"module"}` for Node ESM resolution; no dependencies. |
-| `README.md` | 149 | Docs + Q1/Q2 + screenshots. |
+| `README.md` | 153 | Docs + Q1/Q2 + screenshots. |
 | `screenshots/*.png` | 3 files | UI captures referenced by README/brief. |
 
 ## 7. Architecture
@@ -131,13 +131,13 @@ Classes: `.gate`, `.wire` (+ `.high`/`.low`), `.hit`, `.pin` (+ `.high`/`.low`),
 
 Wiring state machine (`interaction.js`): `idle` -> pointerdown on output pin -> `pickedOutput` (rubber band follows) -> click valid input pin -> `addWire()`, idle. Esc / empty canvas cancels. Normal pointerup clears `activePointerId`, so the implicit `lostpointercapture` after release is ignored and pending wiring survives; an unexpected `lostpointercapture` while a pointer is active cancels. `pointercancel`/window blur clear stale state. Gate click selects (and reports via `onSelect`); TOGGLE click toggles; drag >4px moves on the 20px grid; Delete/Backspace removes the selected gate.
 
-Rendering (`render.js`): every render clears and rebuilds both layers from `getGates/getWires/getValues`; wires under gates; each gate is `<g transform="translate(x,y)" data-gate-id>` with a per-type layout (`layoutFor`): inputs on the left edge, output on the right edge (LED has no output pin; TOGGLE has no inputs). Wire stroke colour+width come from the source value (`class="wire high|low"` plus attributes). Each wire has a transparent 12px `.hit` path sharing the visible path's `d`. The rubber band replaces the previous one.
+Rendering (`render.js`): every render clears and rebuilds both layers from `getGates/getWires/getValues`; wires under gates; each gate is `<g transform="translate(x,y)" data-gate-id>` with a per-type layout (`layoutFor`): inputs on the left edge, output on the right edge (LED has no output pin; TOGGLE has no inputs). Wire stroke colour+width come from the source value (`class="wire high|low"` plus attributes). Each wire has a transparent 12px `.hit` path sharing the visible path's `d`; hit paths and pin hit rings use `vector-effect: non-scaling-stroke` so they stay usable at any zoom. The 20px dot grid is an SVG pattern in user space (scales with the viewBox). The rubber band replaces the previous one.
 
-Simulation/UI (`ui.js`): `createSimulator` with `maxTicksPerFrame: 5`; speed slider 1–20 with readout; Play/Pause/Step with run-state pill and tick readout; `onFrame` renders and syncs readouts (no autosave per tick); autosave debounced 200ms on graph change and persisted once on Pause; storage load validates shape before import; import warnings/errors surface in `#statusText`; fit-to-view button (and `0` shortcut) sets the SVG viewBox around the gates.
+Simulation/UI (`ui.js`): `createSimulator` with `maxTicksPerFrame: 5`; speed slider 1–20 with readout; Play/Pause/Step with run-state pill and tick readout; `onFrame` renders and syncs readouts (no autosave per tick); autosave debounced 200ms on graph change and persisted once on Pause; storage load validates shape before import; import warnings/errors surface in `#statusText`; fit-to-view button (and `0` shortcut) sets the SVG viewBox around the gates, fitting into the free canvas area left by the palette/inspector/bottom bar; palette and inspector are collapsible. `placementPosition`, `gateLayoutSize` and `computeFitViewBox` are exported pure helpers.
 
 ## 10. Tests
 
-Command: `node test.mjs` (exit 0 on pass, exit 1 on any failure). Latest verified output: `PASS 47 FAIL 0` (exit 0).
+Command: `node test.mjs` (exit 0 on pass, exit 1 on any failure). Latest verified output: `PASS 50 FAIL 0` (exit 0).
 
 Coverage groups:
 - 1–8: NOR/OR-NOT latch feedback, metastability, seeded hold, in-place counter-example (with asserted engine sequence), half-adder truth table, NOT self-loop.
@@ -160,6 +160,10 @@ Coverage groups:
 - 40: LED cannot be a wire source (engine + import).
 - 41: `toggle()` rejects non-TOGGLE gates.
 - 42–43: MAX_SAFE_INTEGER gate/wire id counter boundaries.
+- 44: `addGate()` rejects invalid `on` values (same strict rule as import).
+- 45: default placement spacing keeps connectors and gate bodies from colliding.
+- 46: fit-to-view math (empty, single, negative, large, zoom cap, offset panel area).
+- Test 11 is best-of-3 timed runs (wall-clock is machine-dependent); the tick-count assertion covers all three runs.
 
 ## 11. Recent fixes (regression targets)
 
@@ -173,8 +177,12 @@ Coverage groups:
 - **Test 11 title claimed a random graph** but builds an AND chain: renamed.
 - **v2 UI branch reverted backend logic:** the `ui-v2-static` branch carried an older engine/interaction/sim. Merged by taking UI files only (index/styles/ui/render) and keeping the hardened engine/sim/interaction, restoring the helper exports and rubber fix in the new renderer.
 - **Mojibake/BOM in extracted UI files:** re-extracted from raw UTF-8 bytes; no CDN font links remain.
+- **CSS grid did not scale with the viewBox:** moved the 20px dot grid into the SVG (pattern, `userSpaceOnUse`) so it stays aligned with logical coordinates when zooming.
+- **Hit targets shrank when zoomed out:** wire hit paths and pin hit rings now use `vector-effect: non-scaling-stroke` (12px corridor, 14px pin ring).
+- **Floating panels blocked gate editing:** palette is collapsible (title click) and Fit now fits into the free canvas area left by the palette/inspector/bottom bar.
+- **`addGate()` normalized truthy `on` values:** now rejects anything that is not numeric 0/1, and `createGate` treats only `1` as HIGH.
 
-Look-alike areas to re-check: the floating palette/inspector can overlap gates at small viewports (clicks there hit the panel), pin positions are per-type layout constants, import merge-vs-replace semantics, autosave timing.
+Look-alike areas to re-check: pin positions are per-type layout constants, import merge-vs-replace semantics, autosave timing, panel layout at very small viewports.
 
 ## 12. Intentional deviations & judgment calls
 
@@ -213,7 +221,7 @@ Look-alike areas to re-check: the floating palette/inspector can overlap gates a
 - [ ] Presets load: Half Adder, SR Latch (seeded), Ring Oscillator.
 
 ### Repo / hygiene
-- [ ] `node test.mjs` passes (47/47) and exits non-zero on failure.
+- [ ] `node test.mjs` passes (50/50) and exits non-zero on failure.
 - [ ] No frameworks/CDN/build step/runtime dependencies.
 - [ ] Required stable IDs present.
 - [ ] README includes tick loop (with dirty-graph recompilation), JSON schema, import validation, pointer lifecycle, Q1, Q2, screenshots.
@@ -222,7 +230,7 @@ Look-alike areas to re-check: the floating palette/inspector can overlap gates a
 
 ## 14. Appendix: README (verbatim)
 
-# GateCraft (Lite) â€” Script Wars 2026
+# GateCraft (Lite) — Script Wars 2026
 
 A vanilla HTML/CSS/JS digital logic simulator (no frameworks, no build step, no CDN). Deploy as static files (GitHub Pages or Vercel).
 
@@ -242,7 +250,7 @@ Open `http://localhost:5173`.
 node test.mjs
 ```
 
-47 tests (47 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation, counter boundaries, simulator pause/resume, pin/wire geometry, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
+50 tests (50 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation, counter boundaries, simulator pause/resume, pin/wire geometry, placement spacing, fit-to-view math, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
 
 ```bash
 node latch-demo.mjs
@@ -252,34 +260,34 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 
 ## What it does
 
-- Fixed 20px-grid SVG workspace (`#board` with `#wiresLayer` under `#gatesLayer`), plus a UI shell with a component palette, evaluation inspector (selected gate, inputs, output), fit-to-view control and a status pill with tick readout.
+- Fixed 20px-grid SVG workspace (`#board` with `#wiresLayer` under `#gatesLayer`); the dot grid is drawn inside the SVG in user units so it stays aligned with the logical grid when zooming. UI shell: component palette, evaluation inspector (selected gate, inputs, output), fit-to-view control and a status pill with tick readout. The palette and inspector can both be collapsed, and Fit only uses the free canvas area they leave.
 - Place/drag/delete gates: **AND, OR, NOT, XOR, Toggle Input, LED Output** (engine also supports NOR/NAND for real latches).
 - Wire by clicking an output pin, then an input pin (rubber-band preview). Esc / empty click cancels.
 - Delete a wire by clicking it (12px transparent hit path). Select a gate and press Delete/Backspace to remove it.
 - HIGH/LOW shown by **colour + line width + pin fill**.
-- Double-buffered tick simulation with **Play / Pause / Step** and a speed slider (1â€“20 ticks/s, accumulator with a max-ticks-per-frame guard).
+- Double-buffered tick simulation with **Play / Pause / Step** and a speed slider (1–20 ticks/s, accumulator with a max-ticks-per-frame guard).
 - Export/Import JSON, autosave to `localStorage` (debounced 200ms on graph changes, persisted once on pause, never per tick).
 - Presets: **Half Adder**, **SR Latch (seeded)**, **Ring Oscillator**.
 
 ## Files
 
-- `index.html` / `style.css` â€” static shell (no CDN, favicon is `data:,`).
-- `engine.js` â€” DOM-free core (ES module). The same file runs in Node (`node test.mjs`) and in the browser.
-- `clock.js`, `storage.js`, `messagebus.js` â€” injected dependencies (clock, storage, message bus).
-- `sim.js` â€” tick loop (accumulator, `maxTicksPerFrame` guard, 1â€“20 ticks/s).
-- `render.js` â€” SVG renderer (gates as `<g transform="translate(x,y)">`).
-- `interaction.js` â€” pointer events + wiring state machine.
-- `ui.js` â€” DOM wiring / toolbar / presets / autosave.
-- `test.mjs` â€” 47 node:assert tests (engine + interaction harness). `latch-demo.mjs` â€” CLI tick-table demo.
+- `index.html` / `style.css` — static shell (no CDN, favicon is `data:,`).
+- `engine.js` — DOM-free core (ES module). The same file runs in Node (`node test.mjs`) and in the browser.
+- `clock.js`, `storage.js`, `messagebus.js` — injected dependencies (clock, storage, message bus).
+- `sim.js` — tick loop (accumulator, `maxTicksPerFrame` guard, 1–20 ticks/s).
+- `render.js` — SVG renderer (gates as `<g transform="translate(x,y)">`).
+- `interaction.js` — pointer events + wiring state machine.
+- `ui.js` — DOM wiring / toolbar / presets / autosave.
+- `test.mjs` — 50 node:assert tests (engine, geometry, fit math, placement, interaction harness). `latch-demo.mjs` — CLI tick-table demo.
 
 ## Tick loop (double-buffered, feedback-safe)
 
-The simulation is **discrete and double-buffered** â€” there is no recursion (no recursive `getOutput()`), so feedback loops cannot overflow the stack.
+The simulation is **discrete and double-buffered** — there is no recursion (no recursive `getOutput()`), so feedback loops cannot overflow the stack.
 
 Core function: `step()` in `engine.js` (compiled by `compile()`).
 
 ```js
-// engine.js â€” step() (simplified)
+// engine.js — step() (simplified)
 function step() {
   if (compiledDirty || !this.state) this.compile(); // lazy recompile
   const s = this.state;      // previous tick (read-only during evaluation)
@@ -294,7 +302,7 @@ function step() {
     const b = src1[i] >= 0 ? s[src1[i]] : 0;
     n[i] = evalGate(t, a, b) ? 1 : 0;
   }
-  // Pass 2: LED is passive â€” copies its input's NEW value (no extra delay).
+  // Pass 2: LED is passive — copies its input's NEW value (no extra delay).
   for (let i = 0; i < n.length; i++) {
     if (ty[i] === 'LED') { const si = src0[i]; n[i] = (si >= 0) ? n[si] : 0; }
   }
@@ -326,18 +334,20 @@ Key model decisions (match the engine/tests):
 - `compile()` rebuilds `type[]`, `src0[]`, `src1[]`, `state`, `next`, `compiledIds`, `compiledGates`, `compiledIndex` from the live graph, seeding each gate from its **latest per-gate runtime value** (`values` Map / `gate.on`, which are updated after every tick and by `toggle()`). Stale `state` buffer values are never used to override newer runtime changes (e.g. a toggle made while the graph was dirty).
 - `values`/`gate.on` are authoritative: synchronized after every completed tick (changed gates only) and by `toggle()`, so `exportJSON()` always captures current outputs even without a recompile.
 
-The UI tick loop (`sim.js`, `createSimulator`) uses an accumulator at 1â€“20 ticks/s with a `maxTicksPerFrame` guard so the tab can't spiral. `stop()` resets the previous-frame timestamp, so a long pause is not accumulated on resume (the fractional sub-tick accumulator is preserved). Pausing the UI persists the circuit to `localStorage` once.
+The UI tick loop (`sim.js`, `createSimulator`) uses an accumulator at 1–20 ticks/s with a `maxTicksPerFrame` guard so the tab can't spiral. `stop()` resets the previous-frame timestamp, so a long pause is not accumulated on resume (the fractional sub-tick accumulator is preserved). Pausing the UI persists the circuit to `localStorage` once.
 
 ## Interaction: wiring and the pointer-capture lifecycle
 
 `interaction.js` implements the wiring state machine:
 
-- `idle` â†’ pointer down on an **output** pin â†’ `pickedOutput` (rubber-band preview follows the pointer) â†’ click a valid **input** pin â†’ `addWire()`, back to `idle`.
+- `idle` → pointer down on an **output** pin → `pickedOutput` (rubber-band preview follows the pointer) → click a valid **input** pin → `addWire()`, back to `idle`.
 - Wiring is click-to-click (two separate press/release gestures), not press-drag-release. Escape, an empty-canvas click, `pointercancel`, or window blur cancels it.
 - `pointerdown` captures the pointer on the `<svg>` (`setPointerCapture`), so moves keep arriving even outside the pin.
 - **Normal release:** `pointerup` clears `activePointerId`; the browser then implicitly releases capture and emits `lostpointercapture`. That event is ignored because no pointer is active, so the pending `pickedOutput` survives the first click.
 - **Unexpected capture loss:** if `lostpointercapture` arrives while `activePointerId` is still set (capture lost mid-gesture), the gesture is cancelled safely. `pointercancel` and window blur also cancel and clear stale pointer state; a cancelled drag persists any already-made gate movement through `onChange`.
 - 4px click-vs-drag threshold; dragging a gate snaps it to the 20px grid (`moveGate`). Delete/Backspace removes the selected gate (and all attached wires).
+- Wire and pin hit targets use `vector-effect: non-scaling-stroke`, so they stay usable (12px wire corridor, 14px pin ring) when fit-to-view zooms out.
+- Default placement is a staggered 5-column grid with 100px horizontal / 80px vertical spacing, so adjacent components' connector hit areas never collide (`placementPosition()` in `ui.js`, tested).
 
 ## JSON schema
 
@@ -370,42 +380,44 @@ The UI tick loop (`sim.js`, `createSimulator`) uses an accumulator at 1â€“2
 - **Wire records:** IDs must be non-empty strings, duplicates are rejected, dangling endpoints and duplicate input connections are dropped, and valid imported wire IDs are preserved exactly (the auto-ID sequence continues after the max imported `w<number>`).
 - Corrupted JSON or a wrong schema (`v !== 1`, non-array gates/wires) returns warnings and an empty circuit.
 
-## Q1 â€” SR latch, two ticks (and why double-buffering matters)
+## Q1 — SR latch, two ticks (and why double-buffering matters)
 
 Reference: `step()` in `engine.js` (above). Latch built as `NOR(R, Qb) -> Q`, `NOR(S, Q) -> Qb` with `TOGGLE` sources S,R (see `buildPresetSR()` in `ui.js` and the `norLatch()` helper in `test.mjs`).
 
 **Reset-state walk-through (matches the engine):** start seeded `Q=0, Qb=1, S=0, R=0` (state `[S,R,Q,Qb] = [0,0,0,1]`). Press S = `toggle(S)` which flips S and writes both buffers immediately, so the state becomes `[1,0,0,1]`.
 
-- **Tick 1 (`step()`):** reads only the previous buffer `[1,0,0,1]`. `Q = NOR(R,Qb) = NOR(0,1) = 0`. `Qb = NOR(S,Q) = NOR(1,0) = 0`. S/R preserved as TOGGLEs. Next = `[1,0,0,0]` â†’ **(Q,Qb) = 0,0**. Buffers swap.
-- **Tick 2 (`step()`):** reads `[1,0,0,0]`. `Q = NOR(R,Qb) = NOR(0,0) = 1`. `Qb = NOR(S,Q) = NOR(1,0) = 0`. Next = `[1,0,1,0]` â†’ **(Q,Qb) = 1,0**. The latch has set.
+- **Tick 1 (`step()`):** reads only the previous buffer `[1,0,0,1]`. `Q = NOR(R,Qb) = NOR(0,1) = 0`. `Qb = NOR(S,Q) = NOR(1,0) = 0`. S/R preserved as TOGGLEs. Next = `[1,0,0,0]` → **(Q,Qb) = 0,0**. Buffers swap.
+- **Tick 2 (`step()`):** reads `[1,0,0,0]`. `Q = NOR(R,Qb) = NOR(0,0) = 1`. `Qb = NOR(S,Q) = NOR(1,0) = 0`. Next = `[1,0,1,0]` → **(Q,Qb) = 1,0**. The latch has set.
 
 This is exactly what `latch-demo.mjs` / `test.mjs` exercise (see test 2: after the natural oscillation from zeros, `S=1` yields `10` and it holds after release).
 
-**What would break with a single buffer (in-place updates)?** Order-dependence. `test.mjs` test 6 documents the counter-example: two cross-coupled inverters A,B evaluated in-place from `(0,0)` give `10` if evaluated A then B, but `01` if evaluated B then A â€” because the second gate reads the *already-updated* value of the first. The double-buffered `step()` computes every `next[i]` from the same immutable `state[]` snapshot and only then swaps, so the result is independent of gate order. A naive recursive/in-place evaluator would also recurse forever on feedback cycles; `step()` never recurses.
+**What would break with a single buffer (in-place updates)?** Order-dependence. `test.mjs` test 6 documents the counter-example: two cross-coupled inverters A,B evaluated in-place from `(0,0)` give `10` if evaluated A then B, but `01` if evaluated B then A — because the second gate reads the *already-updated* value of the first. The double-buffered `step()` computes every `next[i]` from the same immutable `state[]` snapshot and only then swaps, so the result is independent of gate order. A naive recursive/in-place evaluator would also recurse forever on feedback cycles; `step()` never recurses.
 
-## Q2 â€” Deleting a gate (cleanup) and ID safety on import
+## Q2 — Deleting a gate (cleanup) and ID safety on import
 
 Reference: `removeGate(id)` in `engine.js`, and `interaction.js` / `ui.js`.
 
 **When I delete a gate that has 3 wires attached, what gets cleaned up:**
 
-1. **Engine state (graph):** `removeGate(id)` deletes the gate from the `gates` Map, removes it from `values`, then iterates `wires` and deletes **every wire whose `from` or `to` references that gate**, also deleting each from `wireByTo` (the input-pin index). No dangling wire references remain (test 9 asserts: 3 wires attached to the AND removed, exactly the 1 unrelated wire remains, and every remaining wireâ€™s endpoints still resolve to real pins).
+1. **Engine state (graph):** `removeGate(id)` deletes the gate from the `gates` Map, removes it from `values`, then iterates `wires` and deletes **every wire whose `from` or `to` references that gate**, also deleting each from `wireByTo` (the input-pin index). No dangling wire references remain (test 9 asserts: 3 wires attached to the AND removed, exactly the 1 unrelated wire remains, and every remaining wire’s endpoints still resolve to real pins).
 2. **Compiled/sim arrays:** the compiled `state/next/type/src0/src1` are rebuilt from the graph on the next `compile()`/`step()` (the engine recompiles from the live graph; no stale indices are kept).
-3. **On-screen (SVG):** `interaction.js` calls `onChange()` after `removeGate()`, which triggers `ui.js` `refresh()` â†’ `renderer.render()`. `render()` clears and rebuilds the SVG layers from the current circuit (`getGates/getWires/getValues`), so the gateâ€™s `<g>` and all its wire lines/hit paths disappear. The rubber-band is cleared on cancel/delete paths.
+3. **On-screen (SVG):** `interaction.js` calls `onChange()` after `removeGate()`, which triggers `ui.js` `refresh()` → `renderer.render()`. `render()` clears and rebuilds the SVG layers from the current circuit (`getGates/getWires/getValues`), so the gate’s `<g>` and all its wire lines/hit paths disappear. The rubber-band is cleared on cancel/delete paths.
 4. **Interaction state:** the selection is cleared (`selectedGateId = null`) and pending wiring is reset (`resetWiring()` clears the rubber band / picked-output state).
 5. **Persistence:** `refresh()` schedules a debounced (200ms) autosave to `localStorage` (`gatecraft-autosave`) via `storage.js` (all storage JSON wrapped in try/catch). Autosave is on graph change, not per tick.
 
-**How IDs donâ€™t clash after importing a saved JSON and then placing a new gate:**
+**How IDs don’t clash after importing a saved JSON and then placing a new gate:**
 
-- Gates get ids `"g" + nextIdVal++` (`addGate`). On import, `importJSON()` scans imported gate ids for the max numeric value and computes `base = max(maxNumericId + 1, file.nextId)`, then sets the circuitâ€™s counter via `setNextId(base)`. (See test 10: file has `nextId=3` but max id `g12` â†’ next placed gate is `g13`.) This guarantees imported IDs are preserved exactly and any newly placed gate gets a fresh, non-clashing id.
+- Gates get ids `"g" + nextIdVal++` (`addGate`). On import, `importJSON()` scans imported gate ids for the max numeric value and computes `base = max(maxNumericId + 1, file.nextId)`, then sets the circuit’s counter via `setNextId(base)`. (See test 10: file has `nextId=3` but max id `g12` → next placed gate is `g13`.) This guarantees imported IDs are preserved exactly and any newly placed gate gets a fresh, non-clashing id.
 
 ## Notes / deviations
 
-- `toggle(id)` only accepts TOGGLE gates; it flips (0â†”1) and writes both buffers immediately (zero-delay source). Release = toggle again.
+- `toggle(id)` only accepts TOGGLE gates; it flips (0↔1) and writes both buffers immediately (zero-delay source). Release = toggle again.
 - LED is a terminal output indicator: it has an input pin but no usable output pin, so it can never be the source of a wire (keeps simulation order-independent).
-- The NOR SR latch symmetric all-zero start oscillates `11 00 11 00â€¦` (documented, not â€œfixedâ€) because both NORs read the same previous-tick snapshot.
-- Test 6â€™s in-place counter-example is demonstrated as a small local single-buffer simulation (order-dependent) alongside the engineâ€™s order-independent double-buffer result.
+- The NOR SR latch symmetric all-zero start oscillates `11 00 11 00…` (documented, not “fixed”) because both NORs read the same previous-tick snapshot.
+- Test 6’s in-place counter-example is demonstrated as a small local single-buffer simulation (order-dependent) alongside the engine’s order-independent double-buffer result.
 - Missing (undefined) `x`/`y`/`on` in imported gates default to `0`; present-but-invalid values are rejected (see import validation). This keeps old saved files loadable.
+- `addGate()` applies the same strict `on` rule as import: only numeric `0`/`1` (a truthy string like `"0"` is rejected, never HIGH).
+- Fit-to-view is panel-aware (it fits into the canvas area left free by the palette/inspector/bottom bar), and the palette title is clickable to collapse it.
 - Component placement is button-based (staggered grid positions), then gates are draggable. There is no drag-from-palette ghost.
 - Node server for local hosting: a dependency-free `node` static server was used during development.
 
