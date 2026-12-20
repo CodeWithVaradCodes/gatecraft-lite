@@ -5,7 +5,7 @@ import { createCircuit } from './engine.js';
 import { createSimulator } from './sim.js';
 import { inputPinsOf, pinOffset, wireEndpoints, pinValueOf } from './render.js';
 import { createInteraction } from './interaction.js';
-import { placementPosition, computeFitViewBox, gateLayoutSize } from './ui.js';
+import { placementPosition, nextFreePlacement, evaluateImport, computeFitViewBox, gateLayoutSize } from './ui.js';
 
 let pass = 0;
 let fail = 0;
@@ -996,6 +996,124 @@ t('46. fit-to-view math: empty, single, negative, large, capped and panel area',
   const areaLeft = { x: 0, y: 0, w: 300, h: 600 };
   const withLeft = computeFitViewBox([{ x: 0, y: 0, type: 'LED' }], 800, 600, areaLeft);
   assert.ok(withLeft.x > small.x, 'viewBox shifts right when the free area is on the left');
+});
+
+// ================================================================
+// Import guard and placement-after-load regressions
+// ================================================================
+
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+// Simulate placing `count` components one by one, exactly like the UI does.
+function simulatePlacements(existingGates, count) {
+  const gates = (existingGates || []).map(function (g) {
+    return { id: g.id, type: g.type, x: g.x, y: g.y };
+  });
+  const placed = [];
+  let idx = 0;
+  for (let i = 0; i < count; i++) {
+    const pos = nextFreePlacement(gates, idx);
+    idx = pos.index + 1;
+    gates.push({ id: 'new' + i, type: 'AND', x: pos.x, y: pos.y });
+    placed.push(pos);
+  }
+  return { gates, placed };
+}
+
+t('47. import guard rejects malformed payloads and accepts a valid empty v1 circuit', function () {
+  const bad = [
+    '{}',
+    'null',
+    '[]',
+    '{"v":2,"gates":[],"wires":[]}',
+    '{"v":1,"gates":{},"wires":[]}',
+    '{"v":1,"gates":[],"wires":{}}',
+    'not json'
+  ];
+  for (const text of bad) {
+    const r = evaluateImport(text);
+    assert.strictEqual(r.ok, false, 'should reject: ' + text);
+  }
+  // A non-empty gate list that is entirely rejected must NOT replace the board.
+  const r2 = evaluateImport(JSON.stringify({
+    v: 1,
+    gates: [{ id: 'bad', type: 'AND', x: 0, y: 0, on: 0 }],
+    wires: []
+  }));
+  assert.strictEqual(r2.ok, false);
+  // A genuinely valid empty v1 circuit may intentionally replace the board.
+  const r3 = evaluateImport(JSON.stringify({ v: 1, nextId: 1, gates: [], wires: [] }));
+  assert.strictEqual(r3.ok, true);
+  eq(r3.circuit.exportJSON().gates, []);
+  // A valid circuit yields an importable circuit.
+  const r4 = evaluateImport(JSON.stringify({
+    v: 1, nextId: 3,
+    gates: [{ id: 'g1', type: 'AND', x: 0, y: 0, on: 0 }],
+    wires: []
+  }));
+  assert.strictEqual(r4.ok, true);
+  eq(r4.circuit.exportJSON().gates.map(function (g) { return g.id; }), ['g1']);
+});
+
+t('48. placement after the Half Adder preset never overlaps existing gates', function () {
+  const half = [
+    { id: 'g1', type: 'TOGGLE', x: 120, y: 160 }, { id: 'g2', type: 'TOGGLE', x: 120, y: 260 },
+    { id: 'g3', type: 'XOR', x: 300, y: 160 }, { id: 'g4', type: 'AND', x: 300, y: 260 },
+    { id: 'g5', type: 'LED', x: 480, y: 160 }, { id: 'g6', type: 'LED', x: 480, y: 260 }
+  ];
+  const res = simulatePlacements(half, 5);
+  for (const p of res.placed) {
+    const box = { x: p.x, y: p.y, w: gateLayoutSize('AND').w, h: gateLayoutSize('AND').h };
+    for (const g of half) {
+      const gs = gateLayoutSize(g.type);
+      assert.ok(!rectsOverlap(box, { x: g.x, y: g.y, w: gs.w, h: gs.h }), 'overlap at ' + p.x + ',' + p.y);
+    }
+  }
+});
+
+t('49. placement after the SR Latch preset never overlaps existing gates', function () {
+  const sr = [
+    { id: 'g1', type: 'TOGGLE', x: 120, y: 160 }, { id: 'g2', type: 'TOGGLE', x: 120, y: 280 },
+    { id: 'g3', type: 'NOR', x: 300, y: 180 }, { id: 'g4', type: 'NOR', x: 300, y: 260 },
+    { id: 'g5', type: 'LED', x: 480, y: 180 }, { id: 'g6', type: 'LED', x: 480, y: 260 }
+  ];
+  const res = simulatePlacements(sr, 5);
+  for (const p of res.placed) {
+    const box = { x: p.x, y: p.y, w: gateLayoutSize('AND').w, h: gateLayoutSize('AND').h };
+    for (const g of sr) {
+      const gs = gateLayoutSize(g.type);
+      assert.ok(!rectsOverlap(box, { x: g.x, y: g.y, w: gs.w, h: gs.h }), 'overlap at ' + p.x + ',' + p.y);
+    }
+  }
+});
+
+t('50. imported gates at default placement locations are avoided', function () {
+  const imported = [
+    { id: 'g1', type: 'AND', x: 220, y: 160 },
+    { id: 'g2', type: 'AND', x: 320, y: 160 }
+  ];
+  const pos = nextFreePlacement(imported, 0);
+  for (const g of imported) {
+    const gs = gateLayoutSize(g.type);
+    assert.ok(!rectsOverlap({ x: pos.x, y: pos.y, w: gateLayoutSize('AND').w, h: gateLayoutSize('AND').h }, { x: g.x, y: g.y, w: gs.w, h: gs.h }), 'placed on an imported gate');
+  }
+});
+
+t('51. placement grows past 30 components with unique, non-overlapping slots', function () {
+  // No six-row wraparound anymore.
+  assert.notDeepStrictEqual(placementPosition(30), placementPosition(0));
+  const res = simulatePlacements([], 35);
+  const keys = new Set(res.placed.map(function (p) { return p.x + ',' + p.y; }));
+  eq(keys.size, 35, 'every slot unique');
+  for (let i = 0; i < res.placed.length; i++) {
+    for (let j = i + 1; j < res.placed.length; j++) {
+      const a = { x: res.placed[i].x, y: res.placed[i].y, w: gateLayoutSize('AND').w, h: gateLayoutSize('AND').h };
+      const b = { x: res.placed[j].x, y: res.placed[j].y, w: gateLayoutSize('AND').w, h: gateLayoutSize('AND').h };
+      assert.ok(!rectsOverlap(a, b), 'placed gates overlap');
+    }
+  }
 });
 
 // ---------------------------------------------------------------- summary

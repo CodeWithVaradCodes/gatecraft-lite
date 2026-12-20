@@ -56,11 +56,72 @@ function buildPresetRing() {
 // ---------------- pure helpers (also tested in Node) ----------------
 
 // Staggered placement position for the n-th placed component.
+// Rows grow without wrapping (no fixed 6-row repeat after 30 components).
 export function placementPosition(index) {
   const i = (typeof index === 'number' && index >= 0) ? Math.floor(index) : 0;
   const col = i % 5;
-  const row = Math.floor(i / 5) % 6;
+  const row = Math.floor(i / 5);
   return { x: 220 + col * 100, y: 160 + row * 80 };
+}
+
+// First placement slot at/after startIndex whose gate box (with a margin)
+// does not intersect any existing gate. Keeps new components clear of loaded
+// presets/imports and of wires running between their gates.
+export function nextFreePlacement(gates, startIndex) {
+  const list = Array.isArray(gates) ? gates : [];
+  const margin = 12;
+  let i = (typeof startIndex === 'number' && startIndex >= 0) ? Math.floor(startIndex) : 0;
+  const limit = i + 2000;
+  const cand = gateLayoutSize('AND'); // largest gate box
+  for (; i < limit; i++) {
+    const p = placementPosition(i);
+    const bx = p.x - margin, by = p.y - margin;
+    const bw = cand.w + margin * 2, bh = cand.h + margin * 2;
+    let clash = false;
+    for (const g of list) {
+      if (!g || typeof g.x !== 'number' || typeof g.y !== 'number') continue;
+      const gs = gateLayoutSize(g.type);
+      if (bx < g.x + gs.w && bx + bw > g.x && by < g.y + gs.h && by + bh > g.y) {
+        clash = true;
+        break;
+      }
+    }
+    if (!clash) return { index: i, x: p.x, y: p.y };
+  }
+  const fallback = placementPosition(i);
+  return { index: i, x: fallback.x, y: fallback.y };
+}
+
+// Validate and convert import text into a circuit (DOM-free, used by the UI
+// and by tests). A malformed payload is rejected instead of replacing the
+// current circuit, so a bad file can never erase existing work.
+export function evaluateImport(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (e) {
+    return { ok: false, error: 'invalid JSON' };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'not a circuit object' };
+  }
+  if (parsed.v !== 1) {
+    return { ok: false, error: 'unsupported schema version (expected v: 1)' };
+  }
+  if (!Array.isArray(parsed.gates) || !Array.isArray(parsed.wires)) {
+    return { ok: false, error: 'gates and wires must be arrays' };
+  }
+  const res = createCircuit().importJSON(JSON.stringify(parsed));
+  const warnings = (res && Array.isArray(res.warnings)) ? res.warnings : [];
+  const imported = res && res.circuit ? res.circuit : null;
+  if (!imported) {
+    return { ok: false, error: warnings.join('; ') || 'could not load circuit' };
+  }
+  const loaded = imported.exportJSON();
+  if (parsed.gates.length > 0 && loaded.gates.length === 0) {
+    return { ok: false, error: warnings.join('; ') || 'no valid gates' };
+  }
+  return { ok: true, circuit: imported, warnings };
 }
 
 // Gate bounding-box size used by fit-to-view.
@@ -181,6 +242,16 @@ function init() {
     tickEl.textContent = t;
     const it = $('inspTick'); if (it) it.textContent = t;
   }
+  function emptyInspector() {
+    const sel = $('inspSel');
+    const typeEl = $('inspType');
+    const insEl = $('inspInputs');
+    const outEl = $('inspOutput');
+    if (sel) sel.textContent = 'none';
+    if (typeEl) typeEl.textContent = '—';
+    if (insEl) insEl.textContent = '—';
+    if (outEl) outEl.textContent = '—';
+  }
   function syncInspector() {
     const id = selectedGateId;
     const sel = $('inspSel');
@@ -188,17 +259,15 @@ function init() {
     const insEl = $('inspInputs');
     const outEl = $('inspOutput');
     if (!id) {
-      if (sel) sel.textContent = 'none';
-      if (typeEl) typeEl.textContent = '—';
-      if (insEl) insEl.textContent = '—';
-      if (outEl) outEl.textContent = '—';
+      emptyInspector();
       return;
     }
     const j = circuit.exportJSON();
     const gate = (j.gates || []).find(g => g.id === id);
     if (!gate) {
+      // Selected gate no longer exists: clear directly (no self-call).
       selectedGateId = null;
-      syncInspector();
+      emptyInspector();
       return;
     }
     const state = circuit.getState();
@@ -249,6 +318,9 @@ function init() {
     if (interaction && typeof interaction.destroy === 'function') interaction.destroy();
     circuit = newCircuit;
     selectedGateId = null;
+    // Recalculate the placement cursor against the adopted circuit so new
+    // components never land on top of loaded gates or their wires.
+    placeIndex = nextFreePlacement(circuit.exportJSON().gates, 0).index;
     renderer = makeRenderer();
     sim = createSimulator({ engine: circuit, clock, maxTicksPerFrame: 5, onFrame: () => { if (renderer) renderer.render(); syncTick(); syncInspector(); } });
     const slider = $('speedSlider');
@@ -260,14 +332,12 @@ function init() {
     if (statusMsg) setStatus(statusMsg);
   }
   function loadFromJsonText(text) {
-    let parsed; try { parsed = JSON.parse(text); } catch (e) { setStatus('Import error: invalid JSON'); return; }
-    const res = createCircuit().importJSON(JSON.stringify(parsed));
-    const warnings = (res && Array.isArray(res.warnings)) ? res.warnings : [];
-    const imported = res && res.circuit ? res.circuit : null;
-    if (!imported) { setStatus('Import error: could not load circuit'); return; }
-    const ej = imported.exportJSON();
-    if (parsed && Array.isArray(parsed.gates) && parsed.gates.length > 0 && ej.gates.length === 0) { setStatus('Import error: ' + (warnings.join('; ') || 'invalid circuit')); return; }
-    adoptCircuit(imported, warnings.length > 0 ? ('Imported with warnings: ' + warnings.join('; ')) : 'Imported circuit.');
+    // Validate the full payload first: a bad file must never replace (or be
+    // autosaved over) the current circuit.
+    const r = evaluateImport(text);
+    if (!r.ok) { setStatus('Import error: ' + r.error); return; }
+    const warnings = r.warnings || [];
+    adoptCircuit(r.circuit, warnings.length > 0 ? ('Imported with warnings: ' + warnings.join('; ')) : 'Imported circuit.', { fit: true });
   }
   function downloadJson() {
     try {
@@ -300,9 +370,10 @@ function init() {
   for (const [id, type] of comps) {
     const btn = $(id); if (!btn) continue;
     btn.addEventListener('click', () => {
-      const pos = placementPosition(placeIndex);
+      // Find the next slot that is actually free in the current circuit.
+      const pos = nextFreePlacement(circuit.exportJSON().gates, placeIndex);
       const gateId = circuit.addGate(type, { x: pos.x, y: pos.y, on: 0 });
-      placeIndex++;
+      placeIndex = pos.index + 1;
       if (gateId) { refresh(); setStatus('Placed ' + type + '.'); }
     });
   }
@@ -340,9 +411,16 @@ function init() {
       paletteTitle.setAttribute('title', collapsed ? 'Expand components' : 'Collapse components');
     });
   }
+  // Flush the pending debounced autosave when the page is dismissed, so a
+  // last edit made within the 200ms window is not lost.
+  window.addEventListener('pagehide', () => {
+    if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
+    persistNow();
+  });
+
   $('btnImport').addEventListener('click', () => { fileInput.value = ''; fileInput.click(); });
   fileInput.addEventListener('change', async (e) => { const f = e.target && e.target.files && e.target.files[0]; if (!f) return; try { loadFromJsonText(await f.text()); } catch (err) { setStatus('Import failed: ' + (err && err.message ? err.message : String(err))); } });
   const presets = [['btnPresetHalfAdder', buildPresetHalfAdder, 'Loaded Half Adder preset.'], ['btnPresetSR', buildPresetSR, 'Loaded SR Latch preset.'], ['btnPresetRing', buildPresetRing, 'Loaded Ring Oscillator preset.']];
-  for (const [id, fn, msg] of presets) { const btn = $(id); if (!btn) continue; btn.addEventListener('click', () => { try { adoptCircuit(fn(), msg); } catch (err) { setStatus('Preset failed: ' + (err && err.message ? err.message : String(err))); } }); }
+  for (const [id, fn, msg] of presets) { const btn = $(id); if (!btn) continue; btn.addEventListener('click', () => { try { adoptCircuit(fn(), msg, { fit: true }); } catch (err) { setStatus('Preset failed: ' + (err && err.message ? err.message : String(err))); } }); }
 }
 if (typeof document !== 'undefined') init();
