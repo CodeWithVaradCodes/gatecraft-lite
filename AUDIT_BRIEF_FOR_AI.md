@@ -13,10 +13,10 @@
 - **What it is:** a browser-based fixed-grid digital circuit workbench. Users place/drag/wire/delete logic gates, simulate feedback circuits with a double-buffered tick engine, and save/load circuits as JSON + localStorage autosave. The UI shell provides a component palette, an evaluation inspector, fit-to-view, a status pill with tick readout, Play/Pause/Step and a speed slider.
 - **Repo:** https://github.com/CodeWithVaradCodes/gatecraft-lite
 - **Branch / sync:** `main`.
-- **Commit at brief generation:** `4c7a605` ("Fix audit findings: guard imports against malformed payloads, free-slot placement after presets/imports without wraparound, fit on load, pagehide autosave flush, inspector self-call removal, README Q1 clarification (55 tests)"). The brief-update commit itself is a docs-only follow-up; use `git log -1 -- AUDIT_BRIEF_FOR_AI.md` for its own SHA.
+- **Commit at brief generation:** `6d63b95` ("Dark IDE theme per Task 05 spec, keep presets reachable on narrow screens, bound placement fallback outside circuit bbox (58 tests)"). The brief-update commit itself is a docs-only follow-up; use `git log -1 -- AUDIT_BRIEF_FOR_AI.md` for its own SHA.
 - **How to run locally:** serve the folder with any static server (no build step), e.g. `python -m http.server 5173`. Verified: `http://localhost:5173/` returns HTTP 200.
 - **How to run tests:** `node test.mjs` (Node.js, `node:assert` only).
-- **Current test result (verified in this session):** **55 PASS / 0 FAIL, exit code 0.**
+- **Current test result (verified in this session):** **58 PASS / 0 FAIL, exit code 0.**
 - **Deploy target:** GitHub Pages (legacy build from `main` root, `.nojekyll` present) at https://codewithvaradcodes.github.io/gatecraft-lite/ . Vercel also works as pure static hosting.
 
 ## 3. Hard rules / constraints (judge against these)
@@ -59,7 +59,7 @@ Captured from the local app via in-app browser tools this session (viewport scre
 | File | Lines | Role |
 |---|---:|---|
 | `index.html` | 111 | Static shell: toolbar, workspace SVG (`#board` > `#viewport` > SVG grid + `#wiresLayer`/`#gatesLayer`), inspector panel, transport bar; links `style.css`, loads `ui.js`; `data:,` favicon. No CDN fonts. |
-| `style.css` | 276 | Light IDE theme, toolbar/palette/inspector/transport styles, `.wire.high/.wire.low` state classes. |
+| `style.css` | 280 | Dark IDE theme, toolbar/palette/inspector/transport styles, `.wire.high/.wire.low` state classes, narrow-screen layout (presets stay visible). |
 | `engine.js` | 484 | DOM-free circuit core (ES module): graph model, dirty-graph compile, double-buffered step/run, import/export, ID safety, no recursion. |
 | `clock.js` | 41 | Injected clock wrapper over `globalThis.setInterval/clearInterval` (no-op safe). |
 | `storage.js` | 23 | Injected localStorage wrapper; try/catch on load/save/JSON. |
@@ -67,8 +67,8 @@ Captured from the local app via in-app browser tools this session (viewport scre
 | `sim.js` | 154 | Frame-loop simulator (accumulator, 1–20 tps, `maxTicksPerFrame` guard, rAF/setTimeout, pause resets timestamp). |
 | `render.js` | 496 | SVG renderer (DOM): gate icons, left inputs / right output per layout, wires with both-gate endpoints + non-scaling 12px hit paths, rubber band (single, replaced), pure exported geometry/value helpers. |
 | `interaction.js` | 399 | Pointer/wiring/drag/delete interaction (DOM): pointer-capture lifecycle, click-click wiring, 4px threshold, `onSelect` for the inspector. |
-| `ui.js` | 426 | UI orchestrator: renderer/sim/interaction wiring, presets, panel-aware fit-to-view, palette/inspector collapse, inspector sync, tick/run/speed readouts, autosave (+ pause and pagehide persistence), guarded import/export; exports pure `placementPosition`, `nextFreePlacement`, `evaluateImport`, `gateLayoutSize`, `computeFitViewBox`. |
-| `test.mjs` | 1122 | Node `node:assert` tests (55). |
+| `ui.js` | 446 | UI orchestrator: renderer/sim/interaction wiring, presets, panel-aware fit-to-view, palette/inspector collapse, inspector sync, tick/run/speed readouts, autosave (+ pause and pagehide persistence), guarded import/export; exports pure `placementPosition`, `nextFreePlacement`, `evaluateImport`, `gateLayoutSize`, `computeFitViewBox`. |
+| `test.mjs` | 1158 | Node `node:assert` tests (58). |
 | `latch-demo.mjs` | 25 | CLI tick-table demo for the NOR SR latch. |
 | `package.json` | 3 | `{"type":"module"}` for Node ESM resolution; no dependencies. |
 | `README.md` | 210 | Docs + Q1/Q2 + screenshots. |
@@ -167,6 +167,9 @@ Coverage groups:
 - 48–49: placement after the Half Adder / SR Latch presets never overlaps existing gates.
 - 50: imported gates at default placement locations are avoided.
 - 51: 35 placements are unique and non-overlapping (no six-row wraparound).
+- 52: placement fallback outside the circuit bounding box when all scanned slots are occupied.
+- 53: UI theme is dark (`color-scheme: dark`, dark background luminance) per Task 05.
+- 54: preset panel stays reachable on narrow screens (not hidden).
 - Test 11 is best-of-3 timed runs (wall-clock is machine-dependent); the tick-count assertion covers all three runs.
 
 ## 11. Recent fixes (regression targets)
@@ -190,8 +193,11 @@ Coverage groups:
 - **Import/preset left a stale zoomed viewBox:** `adoptCircuit(..., { fit: true })` now fits after loading.
 - **Pending autosave lost on page close:** `pagehide` flushes the debounce and persists once.
 - **Inspector self-call:** `syncInspector()` no longer calls itself when the selected gate disappears (direct clear).
+- **Light theme deviated from Task 05's dark-mode requirement:** converted the shell to a dark IDE palette (renderer gate colours were already dark-oriented); grid dots darkened.
+- **Preset panel hidden on narrow screens:** kept visible as a compact panel; the inspector auto-collapses at <980px so they don't overlap.
+- **Placement fallback could still collide in an extreme circuit:** after 2,000 occupied slots it now places to the right of the circuit's bounding box (also right of all wire endpoints), which cannot overlap.
 
-Look-alike areas to re-check: pin positions are per-type layout constants, import merge-vs-replace semantics, autosave timing, panel layout at very small viewports.
+Look-alike areas to re-check: pin positions are per-type layout constants, import merge-vs-replace semantics, autosave timing, panel layout at very small viewports, dark-theme contrast of hardcoded colours.
 
 ## 12. Intentional deviations & judgment calls
 
@@ -230,7 +236,7 @@ Look-alike areas to re-check: pin positions are per-type layout constants, impor
 - [ ] Presets load: Half Adder, SR Latch (seeded), Ring Oscillator.
 
 ### Repo / hygiene
-- [ ] `node test.mjs` passes (55/55) and exits non-zero on failure.
+- [ ] `node test.mjs` passes (58/58) and exits non-zero on failure.
 - [ ] No frameworks/CDN/build step/runtime dependencies.
 - [ ] Required stable IDs present.
 - [ ] README includes tick loop (with dirty-graph recompilation), JSON schema, import validation, pointer lifecycle, Q1, Q2, screenshots.
@@ -259,7 +265,7 @@ Open `http://localhost:5173`.
 node test.mjs
 ```
 
-55 tests (55 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation and import-guard rejection, counter boundaries, simulator pause/resume, pin/wire geometry, placement spacing after presets, fit-to-view math, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
+58 tests (58 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation and import-guard rejection, counter boundaries, simulator pause/resume, pin/wire geometry, placement spacing after presets and fallback, fit-to-view math, dark-theme/narrow-screen CSS, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
 
 ```bash
 node latch-demo.mjs
@@ -287,7 +293,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 - `render.js` — SVG renderer (gates as `<g transform="translate(x,y)">`).
 - `interaction.js` — pointer events + wiring state machine.
 - `ui.js` — DOM wiring / toolbar / presets / autosave.
-- `test.mjs` — 55 node:assert tests (engine, geometry, fit math, placement, import guard, interaction harness). `latch-demo.mjs` — CLI tick-table demo.
+- `test.mjs` — 58 node:assert tests (engine, geometry, fit math, placement, import guard, theme CSS, interaction harness). `latch-demo.mjs` — CLI tick-table demo.
 
 ## Tick loop (double-buffered, feedback-safe)
 
@@ -430,7 +436,7 @@ Reference: `removeGate(id)` in `engine.js`, and `interaction.js` / `ui.js`.
 - Missing (undefined) `x`/`y`/`on` in imported gates default to `0`; present-but-invalid values are rejected (see import validation). This keeps old saved files loadable.
 - `addGate()` applies the same strict `on` rule as import: only numeric `0`/`1` (a truthy string like `"0"` is rejected, never HIGH).
 - Fit-to-view is panel-aware (it fits into the canvas area left free by the palette/inspector/bottom bar), and the palette title is clickable to collapse it.
-- The UI uses the light IDE theme of the v2 design (the original challenge text mentions a dark-mode IDE layout). This is a deliberate visual choice, not a functional deviation.
+- The UI uses a dark IDE theme (matching the Task 05 tech-stack description) with the v2 layout. On narrow screens the preset panel stays visible (compact) and the inspector auto-collapses so the two never overlap.
 - Component placement is button-based (staggered grid positions), then gates are draggable. There is no drag-from-palette ghost.
 - Node server for local hosting: a dependency-free `node` static server was used during development.
 
