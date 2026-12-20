@@ -9,8 +9,10 @@ import { placementPosition, nextFreePlacement, evaluateImport, computeFitViewBox
 
 let pass = 0;
 let fail = 0;
+let registered = 0; // total t() registrations (self-verifying test count)
 
 function t(name, fn) {
+  registered++;
   try {
     fn();
     console.log('PASS ' + name);
@@ -1153,6 +1155,9 @@ t('54. preset panel stays reachable on narrow screens', function () {
 });
 
 // ---------------------------------------------------------------- summary
+// `registered` is printed so the count is verifiable from the output alone.
+// Note: the labels are 1-54 plus the lettered variants 2b, 12a, 12b and 12c,
+// so the highest numeric label (54) is not the number of tests (58).
 console.log('----');
-console.log('PASS ' + pass + ' FAIL ' + fail);
+console.log('PASS ' + pass + ' FAIL ' + fail + ' (' + registered + ' registered)');
 if (fail > 0) process.exit(1);
