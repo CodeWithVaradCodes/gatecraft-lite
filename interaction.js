@@ -327,15 +327,25 @@ export function createInteraction({ svg, renderer, circuit, onStatus, onChange }
     resetWiring();
   }
 
-  function onPointerCancel() {
+  function onPointerCancel(e) {
+    // Ignore cancellation of a pointer that is not driving the gesture.
+    if (e && e.pointerId != null && activePointerId !== null && e.pointerId !== activePointerId) return;
     cancelGesture();
   }
 
-  function onLostPointerCapture() {
+  function onLostPointerCapture(e) {
+    // Normal release: onPointerUp has already cleared the active pointer, so
+    // the implicit capture release after a plain output-pin click must NOT
+    // cancel the pending pickedOutput wiring.
+    if (activePointerId === null) return;
+    // Only the captured pointer's loss matters.
+    if (e && e.pointerId != null && e.pointerId !== activePointerId) return;
+    // Unexpected capture loss while a gesture is still active: cancel safely.
     cancelGesture();
   }
 
   function onWindowBlur() {
+    if (activePointerId === null && state === 'idle') return;
     cancelGesture();
   }
 

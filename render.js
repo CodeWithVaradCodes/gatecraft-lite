@@ -467,6 +467,8 @@ export function createRenderer(options) {
   let rubberEl = null;
   function rubber(from, to) {
     if (!wiresLayer || !from || !to) return;
+    // Replace the previous band instead of stacking stale lines.
+    clearRubber();
     const rdoc = docOf(wiresLayer);
     const l = newEl(rdoc, 'line');
     setAttrs(l, {

@@ -96,6 +96,12 @@ export function createCircuit() {
   }
 
   function addGateWithId(id, type, x, y, on) {
+    // Strict validation for imported records: documented id format, safe
+    // integer suffix, finite numeric coordinates and a numeric 0/1 state.
+    if (typeof id !== 'string' || !/^g\d+$/.test(id)) return null;
+    if (!Number.isSafeInteger(parseInt(id.slice(1), 10))) return null;
+    if (!isNum(x) || !isNum(y)) return null;
+    if (!(on === 0 || on === 1)) return null;
     return createGate(id, type, x, y, on);
   }
 
@@ -154,11 +160,11 @@ export function createCircuit() {
   // ---------- simulation ----------
 
   function compile() {
-    // Preserve current runtime outputs by gate id before rebuilding.
-    const prev = new Map();
-    if (this.state && compiledIds.length === this.state.length) {
-      for (let i = 0; i < compiledIds.length; i++) prev.set(compiledIds[i], this.state[i]);
-    }
+    // Preserve current runtime outputs by gate id before rebuilding. The
+    // per-gate values (values Map / gate.on) are kept authoritative: they are
+    // updated after every tick and by toggle(), including while the graph is
+    // dirty. The old state buffer may be stale (e.g. a toggle after addGate
+    // but before recompilation), so it is never used to override them.
     const ids = [];
     for (const id of gates.keys()) ids.push(id);
     const n = ids.length;
@@ -193,10 +199,8 @@ export function createCircuit() {
     for (let i = 0; i < n; i++) {
       const id = ids[i];
       const g = gates.get(id);
-      // Prefer the live runtime value; otherwise the gate's own saved value.
-      let v;
-      if (prev.has(id)) v = prev.get(id);
-      else v = g.on ? 1 : 0;
+      // Latest per-gate runtime value (authoritative), by gate id.
+      let v = values.has(id) ? values.get(id) : (g.on ? 1 : 0);
       v = v ? 1 : 0;
       state[i] = v;
       next[i] = v;
@@ -335,8 +339,25 @@ export function createCircuit() {
         continue;
       }
       const num = parseInt(g.id.slice(1), 10);
+      if (!Number.isSafeInteger(num)) {
+        warnings.push('Dropped gate id (unsafe number): ' + g.id);
+        continue;
+      }
+      // Missing legacy fields default; present-but-invalid values are rejected
+      // (never silently coerced to 0).
+      const gx = (typeof g.x === 'undefined') ? 0 : g.x;
+      const gy = (typeof g.y === 'undefined') ? 0 : g.y;
+      const gon = (typeof g.on === 'undefined') ? 0 : g.on;
+      if (!isNum(gx) || !isNum(gy)) {
+        warnings.push('Dropped gate (invalid coordinates): ' + g.id);
+        continue;
+      }
+      if (!(gon === 0 || gon === 1)) {
+        warnings.push('Dropped gate (invalid on, must be numeric 0 or 1): ' + g.id);
+        continue;
+      }
       if (num > maxNum) maxNum = num;
-      const ok = c.addGateWithId(g.id, g.type, g.x, g.y, g.on);
+      const ok = c.addGateWithId(g.id, g.type, gx, gy, gon);
       if (!ok) {
         warnings.push('Dropped gate (invalid data): ' + g.id);
         continue;
@@ -344,9 +365,9 @@ export function createCircuit() {
       ids.add(g.id);
     }
 
-    // Validate nextId as a positive integer (warn and recompute otherwise).
+    // Validate nextId as a positive safe integer (warn and recompute otherwise).
     const fileNextValid =
-      typeof data.nextId === 'number' && Number.isInteger(data.nextId) && data.nextId > 0;
+      typeof data.nextId === 'number' && Number.isSafeInteger(data.nextId) && data.nextId > 0;
     if (typeof data.nextId !== 'undefined' && !fileNextValid) {
       warnings.push('Invalid nextId (' + data.nextId + '), recomputed');
     }

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { createCircuit } from './engine.js';
 import { createSimulator } from './sim.js';
 import { inputPinY, outputPinY, outputPinX, wireEndpoints, pinValueOf } from './render.js';
+import { createInteraction } from './interaction.js';
 
 let pass = 0;
 let fail = 0;
@@ -559,6 +560,284 @@ t('25. unconnected input pin reads LOW (0), consistent with engine', function ()
   eq(pinValueOf('g1:out', wireByTo, get), 1);
   wireByTo.set('g1:in0', { id: 'w1', from: 'g2:out', to: 'g1:in0' });
   eq(pinValueOf('g1:in0', wireByTo, function (id) { return id === 'g2' ? 1 : 0; }), 1);
+});
+
+// ================================================================
+// Interaction regressions: pointer-capture lifecycle (fake DOM harness).
+// These exercise interaction.js in Node; real-browser checks are separate.
+// ================================================================
+
+function makeFakeSvg() {
+  const handlers = new Map();
+  return {
+    handlers,
+    addEventListener(type, fn) {
+      if (!handlers.has(type)) handlers.set(type, []);
+      handlers.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const a = handlers.get(type);
+      if (!a) return;
+      const i = a.indexOf(fn);
+      if (i >= 0) a.splice(i, 1);
+    },
+    setPointerCapture() {},
+    querySelector() { return null; },
+    getScreenCTM() { return null; },
+    dispatch(type, e) {
+      for (const fn of (handlers.get(type) || []).slice()) fn(e);
+    }
+  };
+}
+
+function pinEl(pin) {
+  return { dataset: { pin }, getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; } };
+}
+
+function gateEl(id) {
+  return { dataset: {}, getAttribute(name) { return name === 'data-gate-id' ? id : null; }, parentNode: null };
+}
+
+function pointerEvent(type, target, x, y) {
+  return {
+    type, target,
+    clientX: x === undefined ? 0 : x,
+    clientY: y === undefined ? 0 : y,
+    pointerId: 1,
+    button: 0,
+    buttons: (type === 'pointerup' || type === 'pointercancel') ? 0 : 1,
+    preventDefault() {}
+  };
+}
+
+function makeFakeCircuit() {
+  const wires = [];
+  const moves = [];
+  return {
+    wires, moves,
+    isInputPin(p) { return typeof p === 'string' && /:in\d+$/.test(p); },
+    addWire(from, to) { wires.push([from, to]); return 'w' + wires.length; },
+    removeWire() { return true; },
+    removeGate() { return true; },
+    toggle() {},
+    moveGate(id, x, y) { moves.push([id, x, y]); return true; },
+    exportJSON() {
+      return {
+        v: 1, nextId: 10,
+        gates: [
+          { id: 'g1', type: 'AND', x: 0, y: 0, out: 'g1:out', on: 0 },
+          { id: 'g2', type: 'AND', x: 100, y: 0, out: 'g2:out', on: 0 }
+        ],
+        wires: []
+      };
+    }
+  };
+}
+
+function newInteraction(extra) {
+  const svg = makeFakeSvg();
+  const circuit = makeFakeCircuit();
+  const renderer = { rubber() {}, clearRubber() {}, render() {} };
+  const opts = Object.assign({ svg, renderer, circuit }, extra || {});
+  createInteraction(opts);
+  return { svg, circuit };
+}
+
+t('26. pointer: normal release keeps pickedOutput and click-click wiring completes', function () {
+  const { svg, circuit } = newInteraction();
+  // 1-2. press and release the output pin
+  svg.dispatch('pointerdown', pointerEvent('pointerdown', pinEl('g1:out')));
+  svg.dispatch('pointerup', pointerEvent('pointerup', pinEl('g1:out')));
+  // 3. the browser's normal lost-pointer-capture lifecycle
+  svg.dispatch('lostpointercapture', pointerEvent('lostpointercapture', pinEl('g1:out')));
+  // 5. press and release a valid input pin
+  svg.dispatch('pointerdown', pointerEvent('pointerdown', pinEl('g2:in0')));
+  svg.dispatch('pointerup', pointerEvent('pointerup', pinEl('g2:in0')));
+  // 6. the wire was actually created
+  eq(circuit.wires, [['g1:out', 'g2:in0']]);
+  // 7. back to idle: a bare pointerup creates nothing more
+  svg.dispatch('pointerup', pointerEvent('pointerup', pinEl('g2:in1')));
+  eq(circuit.wires.length, 1);
+});
+
+t('27. pointer: unexpected capture loss cancels the interrupted gesture', function () {
+  const { svg, circuit } = newInteraction();
+  svg.dispatch('pointerdown', pointerEvent('pointerdown', pinEl('g1:out')));
+  // capture lost WITHOUT a normal pointerup
+  svg.dispatch('lostpointercapture', pointerEvent('lostpointercapture', pinEl('g1:out')));
+  svg.dispatch('pointerdown', pointerEvent('pointerdown', pinEl('g2:in0')));
+  svg.dispatch('pointerup', pointerEvent('pointerup', pinEl('g2:in0')));
+  eq(circuit.wires, []); // pending wiring was cancelled
+});
+
+t('28. pointer: cancel clears stale pointer state; later capture loss is ignored', function () {
+  const { svg, circuit } = newInteraction();
+  svg.dispatch('pointerdown', pointerEvent('pointerdown', pinEl('g1:out')));
+  svg.dispatch('pointercancel', pointerEvent('pointercancel', pinEl('g1:out')));
+  svg.dispatch('lostpointercapture', pointerEvent('lostpointercapture', pinEl('g1:out')));
+  // a fresh gesture must work normally afterwards
+  svg.dispatch('pointerdown', pointerEvent('pointerdown', pinEl('g1:out')));
+  svg.dispatch('pointerup', pointerEvent('pointerup', pinEl('g1:out')));
+  svg.dispatch('lostpointercapture', pointerEvent('lostpointercapture', pinEl('g1:out')));
+  svg.dispatch('pointerdown', pointerEvent('pointerdown', pinEl('g2:in0')));
+  svg.dispatch('pointerup', pointerEvent('pointerup', pinEl('g2:in0')));
+  eq(circuit.wires, [['g1:out', 'g2:in0']]);
+});
+
+t('29. pointer: interrupted drag persists mutations and resets', function () {
+  const changes = [];
+  const { svg, circuit } = newInteraction({ onChange: () => changes.push(1) });
+  const gate = gateEl('g1');
+  svg.dispatch('pointerdown', pointerEvent('pointerdown', gate, 10, 10));
+  svg.dispatch('pointermove', pointerEvent('pointermove', svg, 30, 30));
+  assert.ok(circuit.moves.length >= 1, 'gate moved during drag');
+  svg.dispatch('lostpointercapture', pointerEvent('lostpointercapture', gate, 30, 30));
+  eq(changes.length, 1); // mutation persisted on cancel
+  const n = circuit.moves.length;
+  svg.dispatch('pointermove', pointerEvent('pointermove', svg, 60, 60));
+  eq(circuit.moves.length, n); // no further movement after reset
+});
+
+t('30. pointer: Escape cancels pending wiring', function () {
+  const docHandlers = { keydown: [] };
+  globalThis.document = {
+    addEventListener(type, fn) { (docHandlers[type] = docHandlers[type] || []).push(fn); },
+    removeEventListener() {}
+  };
+  try {
+    const { svg, circuit } = newInteraction();
+    svg.dispatch('pointerdown', pointerEvent('pointerdown', pinEl('g1:out')));
+    svg.dispatch('pointerup', pointerEvent('pointerup', pinEl('g1:out')));
+    for (const fn of docHandlers.keydown) fn({ key: 'Escape', target: {} });
+    svg.dispatch('pointerdown', pointerEvent('pointerdown', pinEl('g2:in0')));
+    svg.dispatch('pointerup', pointerEvent('pointerup', pinEl('g2:in0')));
+    eq(circuit.wires, []);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+// ================================================================
+// Dirty-graph toggle / recompilation regressions
+// ================================================================
+
+t('31. toggle before adding a gate survives recompilation', function () {
+  const c = createCircuit();
+  const input = c.addGate('TOGGLE', { x: 0, y: 0 });
+  c.getState(); // compile
+  c.toggle(input);
+  c.addGate('LED', { x: 0, y: 0 }); // dirty
+  eq(c.getState()[0], 1);
+});
+
+t('32. toggle after adding a gate but before recompilation survives', function () {
+  const c = createCircuit();
+  const input = c.addGate('TOGGLE', { x: 0, y: 0 });
+  c.getState(); // compile
+  c.addGate('LED', { x: 0, y: 0 }); // dirty
+  c.toggle(input); // toggle while compiledDirty
+  eq(c.getState()[0], 1); // must survive recompilation
+  eq(c.exportJSON().gates[0].on, 1);
+});
+
+t('33. toggle after adding a wire but before recompilation survives', function () {
+  const c = createCircuit();
+  const a = c.addGate('OR', { x: 0, y: 0 });
+  const b = c.addGate('TOGGLE', { x: 0, y: 0 });
+  c.getState(); // compile
+  c.addWire(b + ':out', a + ':in0'); // dirty
+  c.toggle(b);
+  eq(c.getState()[1], 1);
+  c.step();
+  eq(c.getState()[0], 1); // OR sees the toggled input
+});
+
+t('34. multiple graph mutations then recompilation keep all toggles', function () {
+  const c = createCircuit();
+  const t1 = c.addGate('TOGGLE', { x: 0, y: 0 });
+  const t2 = c.addGate('TOGGLE', { x: 0, y: 0 });
+  c.getState();
+  c.addGate('LED', { x: 0, y: 0 });
+  c.toggle(t1);
+  c.addGate('NOT', { x: 0, y: 0 });
+  c.toggle(t2);
+  c.addWire(t1 + ':out', 'g3:in0');
+  const s = c.getState();
+  eq([s[0], s[1]], [1, 1]);
+  eq(c.exportJSON().gates.slice(0, 2).map(function (g) { return g.on; }), [1, 1]);
+});
+
+t('35. export immediately after toggle-while-dirty captures the latest value', function () {
+  const c = createCircuit();
+  const input = c.addGate('TOGGLE', { x: 0, y: 0 });
+  c.getState();
+  c.addGate('LED', { x: 0, y: 0 });
+  c.toggle(input); // no recompile after this
+  eq(c.exportJSON().gates[0].on, 1);
+});
+
+// ================================================================
+// Import validation regressions
+// ================================================================
+
+t('36. import rejects invalid on values (strings/true/2/null)', function () {
+  const bad = ['1', '0', true, 2, -1, null];
+  const gates = bad.map(function (v, i) {
+    return { id: 'g' + (i + 1), type: 'AND', x: 0, y: 0, on: v };
+  });
+  gates.push({ id: 'g9', type: 'AND', x: 0, y: 0, on: 1 });
+  const res = createCircuit().importJSON(JSON.stringify({ v: 1, nextId: 10, gates, wires: [] }));
+  eq(res.circuit.exportJSON().gates.map(function (g) { return g.id; }), ['g9']);
+  eq(res.circuit.exportJSON().gates[0].on, 1);
+  assert.ok(res.warnings.length >= bad.length);
+});
+
+t('37. import rejects invalid coordinates instead of zeroing them', function () {
+  const gates = [
+    { id: 'g1', type: 'AND', x: NaN, y: 0, on: 0 },
+    { id: 'g2', type: 'AND', x: 0, y: Infinity, on: 0 },
+    { id: 'g3', type: 'AND', x: '10', y: 0, on: 0 },
+    { id: 'g4', type: 'AND', x: 10, y: 20, on: 0 }
+  ];
+  const res = createCircuit().importJSON(JSON.stringify({ v: 1, nextId: 5, gates, wires: [] }));
+  eq(res.circuit.exportJSON().gates.map(function (g) { return g.id; }), ['g4']);
+  eq(res.circuit.exportJSON().gates[0].x, 10);
+  eq(res.warnings.length, 3);
+});
+
+t('38. import rejects unsafe gate ids and unsafe nextId', function () {
+  const data = {
+    v: 1,
+    nextId: 9007199254740993, // unsafe (JSON rounds it to 2^53)
+    gates: [
+      { id: 'g9007199254740993', type: 'AND', x: 0, y: 0, on: 0 },
+      { id: 'g1', type: 'AND', x: 0, y: 0, on: 0 }
+    ],
+    wires: []
+  };
+  const res = createCircuit().importJSON(JSON.stringify(data));
+  eq(res.circuit.exportJSON().gates.map(function (g) { return g.id; }), ['g1']);
+  eq(res.circuit.addGate('NOT', { x: 0, y: 0 }), 'g2'); // nextId recomputed
+  assert.ok(res.warnings.some(function (w) { return w.indexOf('nextId') >= 0; }));
+});
+
+t('39. imported wire ids preserved; new wire ids continue after the max', function () {
+  const data = {
+    v: 1, nextId: 3,
+    gates: [
+      { id: 'g1', type: 'TOGGLE', x: 0, y: 0, on: 0 },
+      { id: 'g2', type: 'AND', x: 0, y: 0, on: 0 },
+      { id: 'g3', type: 'AND', x: 0, y: 0, on: 0 }
+    ],
+    wires: [
+      { id: 'w7', from: 'g1:out', to: 'g2:in0' },
+      { id: 'w9', from: 'g1:out', to: 'g3:in0' }
+    ]
+  };
+  const res = createCircuit().importJSON(JSON.stringify(data));
+  eq(res.warnings, []);
+  eq(res.circuit.exportJSON().wires.map(function (w) { return w.id; }), ['w7', 'w9']);
+  eq(res.circuit.addWire('g1:out', 'g2:in1'), 'w10');
 });
 
 // ---------------------------------------------------------------- summary
