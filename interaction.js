@@ -16,9 +16,10 @@
 // Also: click a wire hit => delete wire. Click a gate => select (and toggle TOGGLEs).
 // Drag a gate body (>4px) => move it. Delete/Backspace removes selected gate.
 
-export function createInteraction({ svg, renderer, circuit, onStatus, onChange }) {
+export function createInteraction({ svg, renderer, circuit, onStatus, onChange, onSelect }) {
   const report = (typeof onStatus === 'function') ? onStatus : null;
   const changed = (typeof onChange === 'function') ? onChange : null;
+  const selectedCb = (typeof onSelect === 'function') ? onSelect : null;
 
   if (!svg || typeof svg.addEventListener !== 'function') {
     throw new TypeError('createInteraction: svg is required');
@@ -141,6 +142,7 @@ export function createInteraction({ svg, renderer, circuit, onStatus, onChange }
     if (!id) return;
     selectedGateId = id;
     notify('Selected ' + id);
+    if (selectedCb) selectedCb(id);
   }
 
   function updateRubberBand() {

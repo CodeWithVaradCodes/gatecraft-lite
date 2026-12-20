@@ -126,45 +126,20 @@ button:focus-visible {
    .wire      -> <path> element for a wire
    .hit       -> click target on the board
    .pin       -> pin shape element
-   .pin-high / .pin-low -> pin whose input signal is high/low
-   .high / .low   -> gate/node whose output signal is high/low
+   .pin.high / .pin.low -> pin whose input signal is high/low
 */
 .gate {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2;
+  cursor: grab;
+}
+
+.gate:active {
+  cursor: grabbing;
 }
 
 .wire {
   fill: none;
-  stroke: var(--muted);
-  stroke-width: 2;
 }
 
 .hit {
   cursor: pointer;
-}
-
-.pin {
-  fill: var(--panel-2);
-  stroke: var(--border);
-  stroke-width: 1;
-}
-
-.pin-high {
-  fill: var(--good);
-  stroke: var(--good);
-}
-
-.pin-low {
-  fill: var(--bad);
-  stroke: var(--bad);
-}
-
-.high {
-  fill: var(--good);
-}
-
-.low {
-  fill: var(--bad);
 }

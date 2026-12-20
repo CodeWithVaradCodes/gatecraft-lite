@@ -1,45 +1,10 @@
-// render.js — GateCraft (Lite) SVG renderer.
-//
-// Pure ES2020 module. DOM APIs are allowed (this module builds SVG DOM).
-// No recursion anywhere: every loop is iterative.
-//
-// API
-// -----
-//   const renderer = createRenderer({
-//     wiresLayer,   // <g> element that receives wire elements (e.g. #wiresLayer)
-//     gatesLayer,   // <g> element that receives gate groups (e.g. #gatesLayer)
-//     registerGate, // optional external hook: (id, info) => void
-//     getValues,    // () => state array (one entry per gate, insertion order),
-//                    //            or a circuit object exposing getState()
-//     getWires      // () => [{id, from, to}] or the array itself
-//   });
-//   renderer.registerGate(id, { x, y, type }); // store gate metadata
-//   renderer.render();
-//
-// Conventions (decided)
-// - Gate group: <g transform="translate(x,y)" class="gate" data-gate-id="g1">.
-// - Inside a gate group (local coordinates):
-//   * body: rect x=0 y=0 width=20 height=10 (a circle for LED, r=8).
-//   * output pin at (0,0); input pin k (0-based) at (0, 20*k).
-// - Wire from "gA:out" to "gB:inK": <line> from (xA, 0) to (xB, yIn)
-//   where xA = x of gA, xB = x of gB, and yIn = 20*k with k = index of
-//   pin inK in gB's input pin list.
-// - Pin visual circles: HIGH -> #ff5252 with class "pin high";
-//   LOW -> #444444 with class "pin low". Pin hit circles are transparent
-//   (class "pin-hit"). Hit circles exist for every input pin and for the
-//   output pin; visual circles exist for the same pins.
-// - Wire style follows the value of the source gate: HIGH -> stroke
-//   #ff5252, stroke-width 3; LOW -> stroke #666666, stroke-width 1.
-// - Each wire also gets a transparent hit path (class "hit",
-//   stroke="transparent", stroke-width="12", pointer-events="stroke")
-//   with d="M x1 y1 L x2 y2".
-// - render() clears the layer groups: all children of the layer groups are
-//   removed, and any svg-level children other than the two layer <g>
-//   elements are removed.
+// Prototype renderer: same API as ../render.js but draws recognizable gate icons
+// (MechSimulator-style clean gate symbols) and a cleaner board look.
+// Pin coordinates are DOM-driven (interaction uses getBoundingClientRect), so
+// we can improve layout as long as we render pin elements at the right positions.
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-// Mirrors INPUT_PINS in engine.js (input pin names per gate type).
 const INPUT_PINS = {
   AND: ['in0', 'in1'],
   OR: ['in0', 'in1'],
@@ -51,26 +16,47 @@ const INPUT_PINS = {
   TOGGLE: []
 };
 
-const HIGH_FILL = '#ff5252';
-const LOW_FILL = '#444444';
-const WIRE_HIGH_STROKE = '#ff5252';
-const WIRE_LOW_STROKE = '#666666';
-const WIRE_HIGH_WIDTH = 3;
-const WIRE_LOW_WIDTH = 1;
-const PIN_SPACING = 20;
-const PIN_HIT_RADIUS = 6;
-const PIN_RADIUS = 4;
+const COLORS = {
+  high: '#5fd98a',
+  highStroke: '#5fd98a',
+  low: '#6f7a8a',
+  lowStroke: '#6f7a8a',
+  wireHigh: '#5fd98a',
+  wireLow: '#5b6575',
+  gateStroke: '#8aa4bf',
+  gateFill: '#1e2632',
+  gateFillHover: '#243041',
+  text: '#c9d5e3',
+  textMuted: '#8ea0b5',
+  pinFill: '#1a202a',
+  pinStroke: '#7f8ea3',
+  accent: '#7dcfff'
+};
 
-// ---------- DOM helpers ----------
-
-function docOf(el) {
-  if (el && el.ownerDocument && typeof el.ownerDocument.createElementNS === 'function') {
-    return el.ownerDocument;
+function layoutFor(type) {
+  const pins = Object.prototype.hasOwnProperty.call(INPUT_PINS, type) ? INPUT_PINS[type] : [];
+  const n = pins.length;
+  if (type === 'TOGGLE') {
+    return { w: 56, h: 36, inputs: [], output: { x: 56, y: 18 }, label: 'IN', kind: 'toggle' };
   }
-  if (typeof document !== 'undefined') return document;
-  throw new Error('render.js: no ownerDocument or document available');
+  if (type === 'LED') {
+    return { w: 56, h: 36, inputs: [{ name: 'in0', x: 0, y: 18 }], output: null, label: 'OUT', kind: 'led' };
+  }
+  const h = n <= 1 ? 40 : 20 + n * 24;
+  const outY = h / 2;
+  const inputs = [];
+  for (let i = 0; i < n; i++) {
+    const y = n === 1 ? outY : 22 + i * 24;
+    inputs.push({ name: pins[i], x: 0, y });
+  }
+  return { w: 72, h, inputs, output: { x: 72, y: outY }, label: type, kind: 'gate' };
 }
 
+function docOf(el) {
+  if (el && el.ownerDocument && typeof el.ownerDocument.createElementNS === 'function') return el.ownerDocument;
+  if (typeof document !== 'undefined') return document;
+  throw new Error('render: no document');
+}
 function svgOf(el) {
   let p = el;
   while (p) {
@@ -80,19 +66,12 @@ function svgOf(el) {
   }
   return null;
 }
-
-function newEl(doc, tag) {
-  return doc.createElementNS(SVG_NS, tag);
-}
-
+function newEl(doc, tag) { return doc.createElementNS(SVG_NS, tag); }
 function setAttrs(el, attrs) {
   for (const k in attrs) {
     if (Object.prototype.hasOwnProperty.call(attrs, k)) el.setAttribute(k, attrs[k]);
   }
 }
-
-// ---------- info normalization ----------
-
 function normalizeInfo(info) {
   if (!info || typeof info !== 'object') return null;
   return {
@@ -102,61 +81,45 @@ function normalizeInfo(info) {
     pins: (Array.isArray(info.pins)) ? info.pins : null
   };
 }
-
 function inputPinNames(info) {
   if (info.pins) return info.pins;
   if (info.type && Object.prototype.hasOwnProperty.call(INPUT_PINS, info.type)) return INPUT_PINS[info.type];
   return [];
 }
-
-// ---------- layer clearing ----------
-
-function clearLayer(el) {
-  if (!el || !el.firstChild) return;
-  while (el.firstChild) {
-    el.removeChild(el.firstChild);
-  }
-}
-
-// Collect the direct children of an element (works for real DOM and for
-// minimal DOM shims used in tests).
+function clearLayer(el) { if (!el || !el.firstChild) return; while (el.firstChild) el.removeChild(el.firstChild); }
 function collectChildren(el) {
   const out = [];
   if (!el) return out;
-  if (el.children) {
-    for (let i = 0; i < el.children.length; i++) out.push(el.children[i]);
-    return out;
-  }
-  let n = el.firstChild;
-  while (n) {
-    out.push(n);
-    n = n.nextSibling || null;
-  }
+  if (el.children) { for (let i = 0; i < el.children.length; i++) out.push(el.children[i]); return out; }
+  let n = el.firstChild; while (n) { out.push(n); n = n.nextSibling || null; }
   return out;
 }
-
-// Clear the two layer groups: remove all children of each layer group, and
-// remove every svg-level child except the two layer <g> elements.
 function clearLayers(wiresLayer, gatesLayer) {
   clearLayer(wiresLayer);
   clearLayer(gatesLayer);
-  const svg = svgOf(wiresLayer) || svgOf(gatesLayer);
-  if (svg) {
-    const keep = [];
-    if (wiresLayer) keep.push(wiresLayer);
-    if (gatesLayer) keep.push(gatesLayer);
-    const kids = collectChildren(svg);
-    for (let i = 0; i < kids.length; i++) {
-      if (keep.indexOf(kids[i]) === -1) svg.removeChild(kids[i]);
-    }
-  }
+  // Preserve viewport/defs structure; only clear the two drawing layers.
 }
 
-// ---------- createRenderer ----------
+function gateBodyPath(type, w, h) {
+  // Body sits between x=10 and x=w-10 to leave room for pin stubs.
+  const l = 12, r = w - 12, mid = h / 2;
+  if (type === 'AND' || type === 'NAND') {
+    const flatR = l + 18;
+    return `M ${l} 6 L ${flatR} 6 A ${mid - 6} ${mid - 6} 0 0 1 ${flatR} ${h - 6} L ${l} ${h - 6} Z`;
+  }
+  if (type === 'OR' || type === 'NOR' || type === 'XOR') {
+    // OR-like curve
+    return `M ${l} 6 Q ${l + 10} ${mid} ${l} ${h - 6} Q ${l + 26} ${h - 4} ${r} ${mid} Q ${l + 26} 4 ${l} 6 Z`;
+  }
+  if (type === 'NOT') {
+    return `M ${l} 8 L ${r - 10} ${mid} L ${l} ${h - 8} Z`;
+  }
+  // fallback box
+  return `M ${l} 6 L ${r} 6 L ${r} ${h - 6} L ${l} ${h - 6} Z`;
+}
 
 export function createRenderer(options) {
   options = options || {};
-
   let wiresLayer = options.wiresLayer;
   let gatesLayer = options.gatesLayer;
   if (!wiresLayer && options.getLayers && typeof options.getLayers === 'object') {
@@ -166,8 +129,6 @@ export function createRenderer(options) {
   const externalRegister = (typeof options.registerGate === 'function') ? options.registerGate : null;
   const getGatesOpt = options.getGates;
 
-  // Registry of gate metadata: id -> normalized info.
-  // `order` records registration (insertion) order of gate ids.
   const registry = new Map();
   const order = [];
 
@@ -177,7 +138,6 @@ export function createRenderer(options) {
       registry.set(id, ni);
       order.push(id);
     } else {
-      // update existing (supports drag/move)
       const prev = registry.get(id);
       if (prev && ni) {
         if (ni.x !== 0 || info.x === 0) prev.x = ni.x;
@@ -196,29 +156,21 @@ export function createRenderer(options) {
     if (v && typeof v.getState === 'function') return v.getState() || [];
     return [];
   }
-
   function readWires() {
     const w = options.getWires;
     if (typeof w === 'function') return w() || [];
     if (Array.isArray(w)) return w;
     return [];
   }
-
   function readGates() {
     const g = getGatesOpt;
     if (typeof g === 'function') return g() || [];
     if (Array.isArray(g)) return g;
     return null;
   }
-
-  function infoOf(id) {
-    return registry.get(id);
-  }
-
-  // ---------- render ----------
+  function infoOf(id) { return registry.get(id); }
 
   function render() {
-    // 1. Clear both layer groups.
     clearLayers(wiresLayer, gatesLayer);
     rubberEl = null;
 
@@ -227,7 +179,6 @@ export function createRenderer(options) {
     const gateList = readGates();
     let ids;
     if (gateList && Array.isArray(gateList)) {
-      // sync registry from gate list (source of truth)
       ids = [];
       for (let gi = 0; gi < gateList.length; gi++) {
         const gd = gateList[gi];
@@ -236,32 +187,25 @@ export function createRenderer(options) {
         registry.set(gd.id, nid);
         ids.push(gd.id);
       }
-      // rebuild order to match
       order.length = 0;
       for (let oi = 0; oi < ids.length; oi++) order.push(ids[oi]);
     } else {
-      ids = order.slice(); // gate ids in registration (insertion) order
+      ids = order.slice();
     }
 
-    // Value of a gate by id (values are indexed by insertion order).
     function valOf(id) {
       for (let i = 0; i < ids.length; i++) {
-        if (ids[i] === id) {
-          return (i < values.length && values[i]) ? 1 : 0;
-        }
+        if (ids[i] === id) return (i < values.length && values[i]) ? 1 : 0;
       }
       return 0;
     }
 
-    // Map input pin name -> wire (for pin values).
     const wireByTo = new Map();
     for (let i = 0; i < wires.length; i++) {
       const w = wires[i];
       if (w && typeof w.to === 'string') wireByTo.set(w.to, w);
     }
 
-    // Value of a pin: output pin of g -> value of g;
-    // input pin "g:inK" -> value of the source gate of the wire to it.
     function pinValue(pinName) {
       const ci = pinName.indexOf(':');
       if (ci < 0) return 0;
@@ -273,43 +217,53 @@ export function createRenderer(options) {
         const srcId = w.from.slice(0, w.from.indexOf(':'));
         return valOf(srcId);
       }
-      return valOf(gid);
+      return 0;
     }
 
     const doc = docOf(gatesLayer || wiresLayer);
 
-    // Append a pin (hit circle + visual circle) at local position (0, y).
-    function addPin(g, pinName, y, v) {
-      // hit area: transparent circle
+    function addPin(g, pinName, x, y, v, role) {
+      // visible lead
+      const lead = newEl(doc, 'line');
+      setAttrs(lead, {
+        x1: role === 'out' ? String(x - 8) : String(x + 8),
+        y1: String(y),
+        x2: String(x),
+        y2: String(y),
+        stroke: v ? COLORS.high : '#7d8898',
+        'stroke-width': '2',
+        'stroke-linecap': 'round'
+      });
+      g.appendChild(lead);
+
       const hit = newEl(doc, 'circle');
       setAttrs(hit, {
         'class': 'pin-hit',
         'data-pin': pinName,
-        cx: '0',
-        cy: String(y),
-        r: String(PIN_HIT_RADIUS),
-        fill: 'transparent',
-        stroke: 'none'
+        cx: String(x), cy: String(y), r: '7',
+        fill: 'transparent', stroke: 'none'
       });
       g.appendChild(hit);
-      // visual circle
       const vis = newEl(doc, 'circle');
       setAttrs(vis, {
         'class': v ? 'pin high' : 'pin low',
         'data-pin': pinName,
-        cx: '0',
-        cy: String(y),
-        r: String(PIN_RADIUS),
-        fill: v ? HIGH_FILL : LOW_FILL
+        cx: String(x), cy: String(y), r: v ? '5' : '4',
+        fill: v ? COLORS.high : COLORS.pinFill,
+        stroke: v ? COLORS.high : '#8a96a8',
+        'stroke-width': v ? '1.8' : '1.4'
       });
       g.appendChild(vis);
     }
 
-    // 2. Gates (rendered into gatesLayer, above wires).
+    // 2. Gates
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
       const info = infoOf(id);
       if (!info || !info.type) continue;
+      const type = info.type;
+      const layout = layoutFor(type);
+      const value = valOf(id);
 
       const g = newEl(doc, 'g');
       setAttrs(g, {
@@ -318,37 +272,115 @@ export function createRenderer(options) {
         'data-gate-id': id
       });
 
-      // body
-      if (info.type === 'LED') {
-        const c = newEl(doc, 'circle');
-        setAttrs(c, {
-          cx: '0',
-          cy: '0',
-          r: '8',
-          fill: valOf(id) ? HIGH_FILL : LOW_FILL
-        });
-        g.appendChild(c);
+      if (type === 'LED') {
+        const on = value === 1;
+        // body
+        const body = newEl(doc, 'rect');
+        setAttrs(body, { x: '8', y: '4', width: '40', height: '28', rx: '8', fill: on ? 'rgba(95,217,138,0.16)' : '#1f2733', stroke: on ? COLORS.high : '#6d7a8d', 'stroke-width': '1.6' });
+        g.appendChild(body);
+        const lens = newEl(doc, 'circle');
+        setAttrs(lens, { cx: '30', cy: '18', r: '8', fill: on ? COLORS.high : '#2d3542', stroke: on ? '#c8f5d8' : '#6f7b8d', 'stroke-width': on ? '2' : '1.5' });
+        g.appendChild(lens);
+        if (on) {
+          const glow = newEl(doc, 'circle');
+          setAttrs(glow, { cx: '30', cy: '18', r: '14', fill: 'rgba(79,217,122,0.20)' });
+          g.insertBefore(glow, body);
+          const rays = newEl(doc, 'path');
+          setAttrs(rays, { d: 'M30 6v3 M40 10l-2 2 M44 18h-3 M40 26l-2-2 M30 30v-3 M20 26l2-2 M16 18h3 M20 10l2 2', stroke: '#8fe8ae', 'stroke-width': '1.2', 'stroke-linecap': 'round', fill: 'none' });
+          g.appendChild(rays);
+        } else {
+          // dim cross to indicate OFF
+          const off = newEl(doc, 'circle');
+          setAttrs(off, { cx: '30', cy: '18', r: '3', fill: '#566071' });
+          g.appendChild(off);
+        }
+        const label = newEl(doc, 'text');
+        setAttrs(label, { x: '30', y: '46', 'text-anchor': 'middle', fill: on ? '#bdeccb' : '#8e9aab', 'font-size': '9', 'font-family': 'IBM Plex Mono, ui-monospace, monospace' });
+        label.textContent = on ? 'LED ON' : 'LED OFF';
+        g.appendChild(label);
+        addPin(g, id + ':in0', layout.inputs[0].x, layout.inputs[0].y, pinValue(id + ':in0'), 'in');
+      } else if (type === 'TOGGLE') {
+        const on = value === 1;
+        const body = newEl(doc, 'rect');
+        setAttrs(body, { x: '0', y: '4', width: '46', height: '28', rx: '8', fill: on ? 'rgba(125,207,255,0.16)' : '#202834', stroke: on ? '#7dcfff' : '#6d7a8d', 'stroke-width': '1.6' });
+        g.appendChild(body);
+        const track = newEl(doc, 'rect');
+        setAttrs(track, { x: '8', y: '12', width: '20', height: '12', rx: '6', fill: on ? '#3f8fb8' : '#3a4352' });
+        g.appendChild(track);
+        const knob = newEl(doc, 'circle');
+        setAttrs(knob, { cx: on ? '24' : '12', cy: '18', r: '4.5', fill: '#eef4fb' });
+        g.appendChild(knob);
+        const txt = newEl(doc, 'text');
+        setAttrs(txt, { x: '36', y: '22', 'text-anchor': 'middle', fill: on ? '#d8f1ff' : '#9aa7b8', 'font-size': '10', 'font-weight': '600', 'font-family': 'IBM Plex Mono, ui-monospace, monospace' });
+        txt.textContent = on ? '1' : '0';
+        g.appendChild(txt);
+        const label = newEl(doc, 'text');
+        setAttrs(label, { x: '23', y: '46', 'text-anchor': 'middle', fill: on ? '#a9dcff' : '#8e9aab', 'font-size': '9', 'font-family': 'IBM Plex Mono, ui-monospace, monospace' });
+        label.textContent = on ? 'IN: ON' : 'IN: OFF';
+        g.appendChild(label);
+        addPin(g, id + ':out', layout.output.x, layout.output.y, value, 'out');
       } else {
-        const r = newEl(doc, 'rect');
-        setAttrs(r, { x: '0', y: '0', width: '20', height: '10' });
-        g.appendChild(r);
-      }
+        const w = layout.w;
+        const h = layout.h;
+        // input stubs
+        for (let k = 0; k < layout.inputs.length; k++) {
+          const inp = layout.inputs[k];
+          const stub = newEl(doc, 'line');
+          setAttrs(stub, { x1: String(inp.x + 6), y1: String(inp.y), x2: '12', y2: String(inp.y), stroke: '#7d8898', 'stroke-width': '2', 'stroke-linecap': 'round' });
+          g.appendChild(stub);
+        }
+        // output stub
+        const outStub = newEl(doc, 'line');
+        setAttrs(outStub, { x1: String(w - 12), y1: String(layout.output.y), x2: String(w - 6), y2: String(layout.output.y), stroke: '#7d8898', 'stroke-width': '2', 'stroke-linecap': 'round' });
+        g.appendChild(outStub);
 
-      // input pins: input pin k at (0, 20*k)
-      const ipins = inputPinNames(info);
-      for (let k = 0; k < ipins.length; k++) {
-        const pinName = id + ':' + ipins[k];
-        const y = PIN_SPACING * k;
-        addPin(g, pinName, y, pinValue(pinName) ? 1 : 0);
-      }
+        if (type === 'XOR') {
+          // extra XOR curve
+          const xorCurve = newEl(doc, 'path');
+          const mid = h / 2;
+          setAttrs(xorCurve, { d: `M 8 6 Q 18 ${mid} 8 ${h - 6}`, fill: 'none', stroke: COLORS.gateStroke, 'stroke-width': '1.8', 'stroke-linecap': 'round' });
+          g.appendChild(xorCurve);
+        }
 
-      // output pin at (0,0)
-      addPin(g, id + ':out', 0, valOf(id) ? 1 : 0);
+        const body = newEl(doc, 'path');
+        setAttrs(body, {
+          d: gateBodyPath(type, w, h),
+          fill: COLORS.gateFill,
+          stroke: COLORS.gateStroke,
+          'stroke-width': '1.8',
+          'stroke-linejoin': 'round'
+        });
+        g.appendChild(body);
+
+        // inversion bubble for NOT/NAND/NOR
+        if (type === 'NOT' || type === 'NAND' || type === 'NOR') {
+          const bubble = newEl(doc, 'circle');
+          const bx = type === 'NOT' ? (w - 10) : (w - 9);
+          const by = layout.output.y;
+          setAttrs(bubble, { cx: String(bx), cy: String(by), r: '3.5', fill: COLORS.gateFill, stroke: COLORS.gateStroke, 'stroke-width': '1.6' });
+          g.appendChild(bubble);
+        }
+
+        // label
+        const label = newEl(doc, 'text');
+        const lx = type === 'NOT' ? (w / 2 - 5) : (w / 2 - 2);
+        setAttrs(label, { x: String(lx), y: String(layout.output.y + 4), 'text-anchor': 'middle', fill: '#d7e2ef', 'font-size': '10', 'font-weight': '700', 'font-family': 'IBM Plex Sans, system-ui, sans-serif', 'letter-spacing': '0.02em' });
+        label.textContent = type;
+        g.appendChild(label);
+
+        // pins
+        for (let k = 0; k < layout.inputs.length; k++) {
+          const inp = layout.inputs[k];
+          const pinName = id + ':' + inp.name;
+          addPin(g, pinName, inp.x, inp.y, pinValue(pinName), 'in');
+        }
+        addPin(g, id + ':out', layout.output.x, layout.output.y, value, 'out');
+      }
 
       if (gatesLayer) gatesLayer.appendChild(g);
     }
 
-    // 3. Wires (rendered into wiresLayer).
+    // 3. Wires
     for (let i = 0; i < wires.length; i++) {
       const w = wires[i];
       if (!w || typeof w.id !== 'string') continue;
@@ -357,100 +389,62 @@ export function createRenderer(options) {
       const fromId = w.from.slice(0, w.from.indexOf(':'));
       const fromInfo = infoOf(fromId);
       if (!fromInfo || !fromInfo.type) continue;
-
       const toId = w.to.slice(0, w.to.indexOf(':'));
       const toInfo = infoOf(toId);
       if (!toInfo || !toInfo.type) continue;
 
       const toPin = w.to.slice(w.to.indexOf(':') + 1);
-      const ipins = inputPinNames(toInfo);
-      const k = ipins.indexOf(toPin);
-      if (k < 0) continue;
+      const fromLayout = layoutFor(fromInfo.type);
+      const toLayout = layoutFor(toInfo.type);
+      const outPos = fromLayout.output || { x: 56, y: 18 };
+      let inPos = null;
+      for (let k = 0; k < toLayout.inputs.length; k++) {
+        if (toLayout.inputs[k].name === toPin) { inPos = toLayout.inputs[k]; break; }
+      }
+      if (!inPos) continue;
 
-      // Wire from (xA, 0) to (xB, yIn) with yIn = 20*k.
-      const x1 = fromInfo.x;
-      const y1 = 0;
-      const x2 = toInfo.x;
-      const y2 = PIN_SPACING * k;
-
-      // Style from the source gate's value.
+      const x1 = fromInfo.x + outPos.x;
+      const y1 = fromInfo.y + outPos.y;
+      const x2 = toInfo.x + inPos.x;
+      const y2 = toInfo.y + inPos.y;
       const srcVal = valOf(fromId) ? 1 : 0;
-      const stroke = srcVal ? WIRE_HIGH_STROKE : WIRE_LOW_STROKE;
-      const strokeWidth = srcVal ? WIRE_HIGH_WIDTH : WIRE_LOW_WIDTH;
-
-      const line = newEl(doc, 'line');
-      setAttrs(line, {
-        'class': 'wire',
-        'data-wire-id': w.id,
-        x1: String(x1),
-        y1: String(y1),
-        x2: String(x2),
-        y2: String(y2),
-        stroke: stroke,
-        'stroke-width': String(strokeWidth),
-        fill: 'none'
-      });
+      const stroke = srcVal ? COLORS.wireHigh : COLORS.wireLow;
+      const strokeWidth = srcVal ? 3.2 : 1.8;
+      const dx = Math.max(28, Math.abs(x2 - x1) * 0.45);
+      const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 
       const path = newEl(doc, 'path');
-      setAttrs(path, {
-        'class': 'hit',
-        'data-wire-id': w.id,
-        d: 'M ' + x1 + ' ' + y1 + ' L ' + x2 + ' ' + y2,
-        stroke: 'transparent',
-        'stroke-width': '12',
-        'pointer-events': 'stroke',
-        fill: 'none'
-      });
-
+      const wireAttrs = { 'class': srcVal ? 'wire high' : 'wire low', 'data-wire-id': w.id, d, stroke, 'stroke-width': String(strokeWidth), fill: 'none', 'stroke-linecap': 'round' };
+      if (!srcVal) wireAttrs['stroke-dasharray'] = '6 4';
+      setAttrs(path, wireAttrs);
+      const hit = newEl(doc, 'path');
+      setAttrs(hit, { 'class': 'hit', 'data-wire-id': w.id, d, stroke: 'transparent', 'stroke-width': '12', fill: 'none', 'pointer-events': 'stroke' });
       if (wiresLayer) {
-        wiresLayer.appendChild(line);
         wiresLayer.appendChild(path);
+        wiresLayer.appendChild(hit);
       }
     }
   }
 
-  // Rubber band (temporary wiring guide), drawn into wiresLayer.
   let rubberEl = null;
   function rubber(from, to) {
     if (!wiresLayer || !from || !to) return;
     const rdoc = docOf(wiresLayer);
-    const l = newEl(rdoc, 'line');
-    setAttrs(l, {
-      'class': 'rubber',
-      x1: String(from.x),
-      y1: String(from.y),
-      x2: String(to.x),
-      y2: String(to.y),
-      stroke: '#4a90d9',
-      'stroke-width': '2',
-      'stroke-dasharray': '4 4',
-      fill: 'none'
-    });
-    wiresLayer.appendChild(l);
-    rubberEl = l;
+    const dx = Math.max(28, Math.abs(to.x - from.x) * 0.45);
+    const d = `M ${from.x} ${from.y} C ${from.x + dx} ${from.y}, ${to.x - dx} ${to.y}, ${to.x} ${to.y}`;
+    const p = newEl(rdoc, 'path');
+    setAttrs(p, { 'class': 'rubber', d, stroke: '#7dcfff', 'stroke-width': '2', 'stroke-dasharray': '5 4', fill: 'none', 'stroke-linecap': 'round' });
+    wiresLayer.appendChild(p);
+    rubberEl = p;
   }
   function clearRubber() {
     if (rubberEl && wiresLayer) {
-      try {
-        wiresLayer.removeChild(rubberEl);
-      } catch (err) { /* ignore */ }
+      try { wiresLayer.removeChild(rubberEl); } catch (err) { /* ignore */ }
       rubberEl = null;
     }
   }
+  function reset() { registry.clear(); order.length = 0; clearRubber(); }
 
-  function reset() {
-    registry.clear();
-    order.length = 0;
-    clearRubber();
-  }
-
-  return {
-    registerGate: function (id, info) {
-      register(id, info);
-    },
-    render: render,
-    rubber: rubber,
-    clearRubber: clearRubber,
-    reset: reset
-  };
+  return { registerGate: register, render, rubber, clearRubber, reset };
 }
+
