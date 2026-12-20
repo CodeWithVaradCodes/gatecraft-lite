@@ -215,9 +215,11 @@ export function createCircuit() {
     const state = new Uint8Array(n);
     const next = new Uint8Array(n);
     const gateRefs = new Array(n);
+    let hasLED = false;
     for (let i = 0; i < n; i++) {
       const id = ids[i];
       const g = gates.get(id);
+      if (g.type === 'LED') hasLED = true;
       // Latest per-gate runtime value (authoritative), by gate id.
       let v = values.has(id) ? values.get(id) : (g.on ? 1 : 0);
       v = v ? 1 : 0;
@@ -235,6 +237,7 @@ export function createCircuit() {
     compiledIds = ids;
     compiledGates = gateRefs;
     compiledIndex = index;
+    this.hasLED = hasLED;
     compiledDirty = false;
     return this;
   }
@@ -262,12 +265,15 @@ export function createCircuit() {
       if (nv !== s[i]) changedAny = true;
     }
     // Pass 2: LED is passive — it copies its input's new value (no extra delay).
-    for (let i = 0; i < n.length; i++) {
-      if (ty[i] === 'LED') {
-        const si = src0[i];
-        const nv = (si >= 0) ? n[si] : 0;
-        n[i] = nv;
-        if (nv !== s[i]) changedAny = true;
+    // Skipped entirely when the circuit has no LED gates.
+    if (this.hasLED) {
+      for (let i = 0; i < n.length; i++) {
+        if (ty[i] === 'LED') {
+          const si = src0[i];
+          const nv = (si >= 0) ? n[si] : 0;
+          n[i] = nv;
+          if (nv !== s[i]) changedAny = true;
+        }
       }
     }
     // swap buffers

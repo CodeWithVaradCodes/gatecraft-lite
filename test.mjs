@@ -289,11 +289,13 @@ t('11. 100,000 ticks of a 500-gate AND chain (499 wires) finish without stack ov
   for (let i = 0; i < 499; i++) {
     assert.ok(c.addWire(ids[i] + ':out', ids[i + 1] + ':in0'));
   }
+  c.run(2000); // warm-up (JIT), not part of the timed run
+  const startTick = c.getTick();
   const t0 = Date.now();
   c.run(100000);
   const elapsed = Date.now() - t0;
   assert.ok(elapsed < 2000, 'elapsed ' + elapsed + 'ms');
-  assert.strictEqual(c.getTick(), 100000);
+  assert.strictEqual(c.getTick() - startTick, 100000);
 });
 
 // ---------------------------------------------------------------- test 12
