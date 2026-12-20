@@ -13,7 +13,8 @@
 - **What it is:** a browser-based fixed-grid digital circuit workbench. Users place/drag/wire/delete logic gates, simulate feedback circuits with a double-buffered tick engine, and save/load circuits as JSON + localStorage autosave. The UI shell provides a component palette, an evaluation inspector, fit-to-view, a status pill with tick readout, Play/Pause/Step and a speed slider.
 - **Repo:** https://github.com/CodeWithVaradCodes/gatecraft-lite
 - **Branch / sync:** `main`.
-- **Commit at brief generation:** `6d63b95` ("Dark IDE theme per Task 05 spec, keep presets reachable on narrow screens, bound placement fallback outside circuit bbox (58 tests)"). The brief-update commit itself is a docs-only follow-up; use `git log -1 -- AUDIT_BRIEF_FOR_AI.md` for its own SHA.
+- **Commit at brief generation:** `d1468da` ("Print registered test count so 58 (54 numbered + 2b/12a/12b/12c) is verifiable from the output"). The brief-update commit itself is a docs-only follow-up; use `git log -1 -- AUDIT_BRIEF_FOR_AI.md` for its own SHA.
+- **Test count note:** the suite has 58 `t()` registrations - labels `1`-`54` plus the lettered variants `2b`, `12a`, `12b`, `12c` - so the highest numbered label (54) is not the number of tests. `node test.mjs` prints `PASS 58 FAIL 0 (58 registered)`.
 - **How to run locally:** serve the folder with any static server (no build step), e.g. `python -m http.server 5173`. Verified: `http://localhost:5173/` returns HTTP 200.
 - **How to run tests:** `node test.mjs` (Node.js, `node:assert` only).
 - **Current test result (verified in this session):** **58 PASS / 0 FAIL, exit code 0.**
