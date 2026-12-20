@@ -135,10 +135,24 @@ button:focus-visible {
   stroke-width: 2;
 }
 
+/* Wire state comes from classes, so HIGH/LOW differ in BOTH colour and width
+   (a static .wire stroke/stroke-width would override the SVG attributes). */
 .wire {
   fill: none;
-  stroke: var(--muted);
-  stroke-width: 2;
+}
+
+.wire.high {
+  stroke: #ff5252;
+  stroke-width: 3;
+}
+
+.wire.low {
+  stroke: #666666;
+  stroke-width: 1;
+}
+
+.rubber {
+  pointer-events: none;
 }
 
 .hit {

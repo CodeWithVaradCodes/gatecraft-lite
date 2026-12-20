@@ -34,6 +34,7 @@ export function createInteraction({ svg, renderer, circuit, onStatus, onChange }
   let lastX = 0;
   let lastY = 0;
   let moved = 0;
+  let activePointerId = null; // only the primary pointer drives a gesture
 
   function notify(msg) { if (report) report(msg); }
   function emitChange() { if (changed) changed(); }
@@ -152,6 +153,11 @@ export function createInteraction({ svg, renderer, circuit, onStatus, onChange }
   }
 
   function onPointerDown(e) {
+    // Only the primary button (left / touch / pen contact) starts a gesture.
+    if (typeof e.button === 'number' && e.button !== 0) return;
+    // Ignore secondary pointers while a gesture is active.
+    if (activePointerId !== null && e.pointerId !== activePointerId) return;
+    activePointerId = (e.pointerId != null) ? e.pointerId : null;
     try { if (e && e.pointerId != null) svg.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
 
     downX = e.clientX; downY = e.clientY;
@@ -210,6 +216,7 @@ export function createInteraction({ svg, renderer, circuit, onStatus, onChange }
   }
 
   function onPointerMove(e) {
+    if (activePointerId !== null && e.pointerId !== activePointerId) return;
     lastX = e.clientX; lastY = e.clientY;
     const dx = e.clientX - downX;
     const dy = e.clientY - downY;
@@ -248,6 +255,8 @@ export function createInteraction({ svg, renderer, circuit, onStatus, onChange }
   }
 
   function onPointerUp(e) {
+    if (activePointerId !== null && e.pointerId !== activePointerId) return;
+    activePointerId = null;
     if (state === 'pickedOutput') {
       const pin = pinUnderPointer(e);
       if (pin !== null && moved <= 4) {
@@ -310,8 +319,24 @@ export function createInteraction({ svg, renderer, circuit, onStatus, onChange }
     resetWiring();
   }
 
-  function onPointerCancel() {
+  // A cancelled gesture must not leave unsaved graph mutations: if a drag
+  // already moved a gate, persist the change through onChange before resetting.
+  function cancelGesture() {
+    if (state === 'draggingGate' && dragGateId) emitChange();
+    activePointerId = null;
     resetWiring();
+  }
+
+  function onPointerCancel() {
+    cancelGesture();
+  }
+
+  function onLostPointerCapture() {
+    cancelGesture();
+  }
+
+  function onWindowBlur() {
+    cancelGesture();
   }
 
   function onKeyDown(e) {
@@ -336,8 +361,12 @@ export function createInteraction({ svg, renderer, circuit, onStatus, onChange }
   svg.addEventListener('pointermove', onPointerMove);
   svg.addEventListener('pointerup', onPointerUp);
   svg.addEventListener('pointercancel', onPointerCancel);
+  svg.addEventListener('lostpointercapture', onLostPointerCapture);
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('keydown', onKeyDown);
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('blur', onWindowBlur);
   }
 
   function destroy() {
@@ -345,8 +374,12 @@ export function createInteraction({ svg, renderer, circuit, onStatus, onChange }
     svg.removeEventListener('pointermove', onPointerMove);
     svg.removeEventListener('pointerup', onPointerUp);
     svg.removeEventListener('pointercancel', onPointerCancel);
+    svg.removeEventListener('lostpointercapture', onLostPointerCapture);
     if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
       document.removeEventListener('keydown', onKeyDown);
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('blur', onWindowBlur);
     }
   }
 

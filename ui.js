@@ -97,11 +97,17 @@ export function init() {
     try { bus.post('status', msg || null); } catch (e) { /* ignore */ }
   }
 
+  // Single persistence point: writes the current circuit (with its current
+  // runtime outputs) to localStorage. All storage access is guarded.
+  function persistNow() {
+    try { storage.save(STORAGE_KEY, circuit.exportJSON()); } catch (e) { /* ignore */ }
+  }
+
+  // Debounced 200ms autosave for graph changes (never per tick). Pausing the
+  // simulation persists once immediately instead of on every tick.
   function scheduleAutosave() {
     if (autosaveTimer) clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(() => {
-      try { storage.save(STORAGE_KEY, circuit.exportJSON()); } catch (e) { /* ignore */ }
-    }, AUTOSAVE_MS);
+    autosaveTimer = setTimeout(persistNow, AUTOSAVE_MS);
   }
 
   function refresh() {
@@ -260,6 +266,8 @@ export function init() {
     });
     if (pause) pause.addEventListener('click', () => {
       if (sim) sim.stop();
+      // Persist once on pause (not every tick): captures the current outputs.
+      persistNow();
       setStatus('Paused');
     });
     if (stepBtn) stepBtn.addEventListener('click', () => {

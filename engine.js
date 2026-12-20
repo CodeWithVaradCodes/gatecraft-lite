@@ -38,10 +38,17 @@ export function createCircuit() {
   const gates = new Map(); // id -> {id, type, x, y, on}
   const wires = new Map(); // wireId -> {id, from, to}
   const wireByTo = new Map(); // target pin -> wireId
-  const values = new Map(); // gateId -> 0|1
+  const values = new Map(); // gateId -> 0|1 (mirror of the runtime state)
   let wireSeq = 1;
   let nextIdVal = 1;
   let tickCount = 0;
+
+  // Compiled-graph bookkeeping. Any topology mutation sets compiledDirty;
+  // getState()/step() recompile lazily, preserving runtime values by gate id.
+  let compiledDirty = true;
+  let compiledIds = []; // gate ids in the same order as state/next
+  let compiledGates = []; // gate object refs in the same order
+  let compiledIndex = new Map(); // gate id -> index in state/next
 
   function inputPinName(gateId, pin) {
     return gateId + ':' + pin;
@@ -77,6 +84,7 @@ export function createCircuit() {
     const g = { id: id, type: type, x: isNum(x) ? x : 0, y: isNum(y) ? y : 0, on: on ? 1 : 0 };
     gates.set(id, g);
     values.set(id, g.on ? 1 : 0);
+    compiledDirty = true;
     return g;
   }
 
@@ -93,15 +101,31 @@ export function createCircuit() {
 
   // ---------- wires ----------
 
-  function addWire(from, to) {
+  function wireCore(id, from, to) {
+    if (typeof id !== 'string' || !id) return false;
     if (!isOutputPin(from)) return false;
     if (!isInputPin(to)) return false;
     if (wireByTo.has(to)) return false; // an input pin accepts at most one wire
-    const id = 'w' + wireSeq++;
+    if (wires.has(id)) return false; // duplicate wire id
     const w = { id: id, from: from, to: to };
     wires.set(id, w);
     wireByTo.set(to, id);
+    // keep the auto-id sequence ahead of any explicit (imported) wire id
+    const m = /^w(\d+)$/.exec(id);
+    if (m) {
+      const num = parseInt(m[1], 10);
+      if (num >= wireSeq) wireSeq = num + 1;
+    }
+    compiledDirty = true;
     return id;
+  }
+
+  function addWire(from, to) {
+    return wireCore('w' + wireSeq, from, to);
+  }
+
+  function addWireWithId(id, from, to) {
+    return wireCore(id, from, to);
   }
 
   function removeWire(id) {
@@ -109,6 +133,7 @@ export function createCircuit() {
     if (!w) return false;
     wires.delete(id);
     wireByTo.delete(w.to);
+    compiledDirty = true;
     return true;
   }
 
@@ -122,12 +147,18 @@ export function createCircuit() {
       }
     }
     values.delete(id);
+    compiledDirty = true;
     return true;
   }
 
   // ---------- simulation ----------
 
   function compile() {
+    // Preserve current runtime outputs by gate id before rebuilding.
+    const prev = new Map();
+    if (this.state && compiledIds.length === this.state.length) {
+      for (let i = 0; i < compiledIds.length; i++) prev.set(compiledIds[i], this.state[i]);
+    }
     const ids = [];
     for (const id of gates.keys()) ids.push(id);
     const n = ids.length;
@@ -158,21 +189,35 @@ export function createCircuit() {
 
     const state = new Uint8Array(n);
     const next = new Uint8Array(n);
+    const gateRefs = new Array(n);
     for (let i = 0; i < n; i++) {
-      const v = values.get(ids[i]);
-      state[i] = (v === 1) ? 1 : 0;
-      next[i] = state[i];
+      const id = ids[i];
+      const g = gates.get(id);
+      // Prefer the live runtime value; otherwise the gate's own saved value.
+      let v;
+      if (prev.has(id)) v = prev.get(id);
+      else v = g.on ? 1 : 0;
+      v = v ? 1 : 0;
+      state[i] = v;
+      next[i] = v;
+      g.on = v; // keep gate.on in sync with the runtime state
+      values.set(id, v);
+      gateRefs[i] = g;
     }
     this.state = state;
     this.next = next;
     this.type = type;
     this.src0 = src0;
     this.src1 = src1;
+    compiledIds = ids;
+    compiledGates = gateRefs;
+    compiledIndex = index;
+    compiledDirty = false;
     return this;
   }
 
   function step() {
-    if (!this.state) this.compile();
+    if (compiledDirty || !this.state) this.compile();
     const s = this.state;
     const n = this.next;
     const ty = this.type;
@@ -201,6 +246,16 @@ export function createCircuit() {
     const tmp = s;
     this.state = n;
     this.next = tmp;
+    // Synchronize the authoritative per-gate values (values Map + gate.on)
+    // after the completed tick. Only changed gates are written.
+    for (let i = 0; i < this.state.length; i++) {
+      const nv = this.state[i];
+      const g = compiledGates[i];
+      if (g.on !== nv) {
+        g.on = nv;
+        values.set(compiledIds[i], nv);
+      }
+    }
     tickCount++;
   }
 
@@ -212,27 +267,24 @@ export function createCircuit() {
   function toggle(id) {
     const g = gates.get(id);
     if (!g) return false;
-    const cur = (values.get(id) === 1) ? 1 : 0;
-    const nv = cur ? 0 : 1;
-    values.set(id, nv);
-    if (this.state) {
-      // find index of gate id (state arrays follow gate insertion order)
-      let i = -1;
-      let k = 0;
-      for (const gid of gates.keys()) {
-        if (gid === id) { i = k; break; }
-        k++;
-      }
-      if (i >= 0) {
-        this.state[i] = nv;
-        this.next[i] = nv;
-      }
+    let nv;
+    if (!compiledDirty && this.state && this.next && compiledIndex.has(id)) {
+      // Zero-delay source: write both buffers immediately.
+      const i = compiledIndex.get(id);
+      nv = this.state[i] ? 0 : 1;
+      this.state[i] = nv;
+      this.next[i] = nv;
+    } else {
+      // Not compiled (or stale): record on the gate; compile() will seed it.
+      nv = g.on ? 0 : 1;
     }
+    g.on = nv;
+    values.set(id, nv);
     return true;
   }
 
   function getState() {
-    if (!this.state) this.compile();
+    if (compiledDirty || !this.state) this.compile();
     return Array.prototype.slice.call(this.state);
   }
 
@@ -273,15 +325,17 @@ export function createCircuit() {
         warnings.push('Dropped invalid gate entry');
         continue;
       }
+      // Enforce the documented g<number> gate id format.
+      if (!/^g\d+$/.test(g.id)) {
+        warnings.push('Dropped gate id (invalid format): ' + g.id);
+        continue;
+      }
       if (ids.has(g.id)) {
         warnings.push('Dropped duplicate gate id: ' + g.id);
         continue;
       }
-      const m = /^g(\d+)$/.exec(g.id);
-      if (m) {
-        const num = parseInt(m[1], 10);
-        if (num > maxNum) maxNum = num;
-      }
+      const num = parseInt(g.id.slice(1), 10);
+      if (num > maxNum) maxNum = num;
       const ok = c.addGateWithId(g.id, g.type, g.x, g.y, g.on);
       if (!ok) {
         warnings.push('Dropped gate (invalid data): ' + g.id);
@@ -289,11 +343,25 @@ export function createCircuit() {
       }
       ids.add(g.id);
     }
+
+    // Validate nextId as a positive integer (warn and recompute otherwise).
+    const fileNextValid =
+      typeof data.nextId === 'number' && Number.isInteger(data.nextId) && data.nextId > 0;
+    if (typeof data.nextId !== 'undefined' && !fileNextValid) {
+      warnings.push('Invalid nextId (' + data.nextId + '), recomputed');
+    }
+
+    const wireIds = new Set();
     for (const w of data.wires) {
-      if (!w || typeof w !== 'object' || typeof w.id !== 'string') {
+      if (!w || typeof w !== 'object' || typeof w.id !== 'string' || !w.id) {
         warnings.push('Dropped invalid wire entry');
         continue;
       }
+      if (wireIds.has(w.id)) {
+        warnings.push('Dropped duplicate wire id: ' + w.id);
+        continue;
+      }
+      wireIds.add(w.id);
       if (!c.isOutputPin(w.from) || !c.isInputPin(w.to)) {
         warnings.push('Dropped dangling wire: ' + w.id);
         continue;
@@ -302,17 +370,17 @@ export function createCircuit() {
         warnings.push('Dropped duplicate input wire: ' + w.id);
         continue;
       }
-      const wid = c.addWire(w.from, w.to);
+      // Preserve the imported wire id exactly.
+      const wid = c.addWireWithId(w.id, w.from, w.to);
       if (!wid) {
         warnings.push('Dropped invalid wire: ' + w.id);
         continue;
       }
     }
-    // nextId rule: nextId = max(file.nextId, max numeric id) + 1
-    // nextId rule: nextId = max(max numeric id + 1, file.nextId)
+    // nextId rule: nextId = max(max numeric gate id + 1, file.nextId)
     let base = maxNum + 1;
-    const fileNext = (typeof data.nextId === 'number' && isNum(data.nextId)) ? data.nextId : 0;
-    if (base < fileNext) base = fileNext;
+    if (fileNextValid && data.nextId > base) base = data.nextId;
+    if (!(base >= 1)) base = 1;
     c.setNextId(base);
     return { circuit: c, warnings: warnings };
   }
@@ -338,6 +406,7 @@ export function createCircuit() {
     addGateWithId: addGateWithId,
     removeGate: removeGate,
     addWire: addWire,
+    addWireWithId: addWireWithId,
     removeWire: removeWire,
     toggle: toggle,
     moveGate: moveGate,

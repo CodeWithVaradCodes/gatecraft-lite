@@ -18,12 +18,15 @@
 //
 // Conventions (decided)
 // - Gate group: <g transform="translate(x,y)" class="gate" data-gate-id="g1">.
-// - Inside a gate group (local coordinates):
-//   * body: rect x=0 y=0 width=20 height=10 (a circle for LED, r=8).
-//   * output pin at (0,0); input pin k (0-based) at (0, 20*k).
-// - Wire from "gA:out" to "gB:inK": <line> from (xA, 0) to (xB, yIn)
-//   where xA = x of gA, xB = x of gB, and yIn = 20*k with k = index of
-//   pin inK in gB's input pin list.
+// - Inside a gate group (local coordinates), inputs LEFT, output RIGHT:
+//   * body: rect x=0 y=0 width=40 height=max(20, 20*inputs) (a circle for LED).
+//   * input pin k (0-based) at (0, 10 + 20*k) on the left edge.
+//   * output pin at (40, bodyHeight/2) on the right edge.
+//   * input and output pins never share coordinates, so every hit target
+//     (including NOT and LED) is independently usable.
+// - Wire from "gA:out" to "gB:inK": endpoints from wireEndpoints():
+//   (xA + 40, yA + outputPinY(A)) -> (xB, yB + inputPinY(K)).
+//   The visible <line> and the transparent 12px hit path share them exactly.
 // - Pin visual circles: HIGH -> #ff5252 with class "pin high";
 //   LOW -> #444444 with class "pin low". Pin hit circles are transparent
 //   (class "pin-hit"). Hit circles exist for every input pin and for the
@@ -58,8 +61,65 @@ const WIRE_LOW_STROKE = '#666666';
 const WIRE_HIGH_WIDTH = 3;
 const WIRE_LOW_WIDTH = 1;
 const PIN_SPACING = 20;
-const PIN_HIT_RADIUS = 6;
+const PIN_HIT_RADIUS = 8;
 const PIN_RADIUS = 4;
+const GATE_W = 40; // gate body width: inputs on the left edge, output on the right edge
+const GATE_H_MIN = 20;
+
+// ---------- pure geometry / value helpers (exported for Node tests) ----------
+
+// Local y of input pin k (0-based): 10, 30, 50...
+export function inputPinY(k) {
+  return PIN_SPACING / 2 + PIN_SPACING * k;
+}
+
+// Gate body height: tall enough for all input pins (min one row).
+export function gateBodyHeight(type) {
+  const pins = Object.prototype.hasOwnProperty.call(INPUT_PINS, type) ? INPUT_PINS[type] : [];
+  return Math.max(GATE_H_MIN, PIN_SPACING * Math.max(1, pins.length));
+}
+
+// Local y of the output pin: right edge, vertically centred.
+export function outputPinY(type) {
+  return gateBodyHeight(type) / 2;
+}
+
+// Local x of the output pin (right edge of the body).
+export function outputPinX() {
+  return GATE_W;
+}
+
+// Endpoints of a wire from a source gate's output pin to a destination input pin.
+// Both gates' absolute positions and pin offsets are included, so wires stay
+// attached when either gate moves.
+export function wireEndpoints(fromInfo, toInfo, toPin) {
+  const pins = Object.prototype.hasOwnProperty.call(INPUT_PINS, toInfo.type) ? INPUT_PINS[toInfo.type] : [];
+  let k = pins.indexOf(toPin);
+  if (k < 0) k = 0;
+  return {
+    x1: (fromInfo.x || 0) + GATE_W,
+    y1: (fromInfo.y || 0) + outputPinY(fromInfo.type),
+    x2: (toInfo.x || 0),
+    y2: (toInfo.y || 0) + inputPinY(k)
+  };
+}
+
+// Value shown at a pin. Unconnected inputs read LOW (0), consistent with the
+// engine's "-1 = unconnected = 0" rule. getGateValue(id) returns a gate output.
+export function pinValueOf(pinName, wireByTo, getGateValue) {
+  if (typeof pinName !== 'string') return 0;
+  const ci = pinName.indexOf(':');
+  if (ci < 0) return 0;
+  const gid = pinName.slice(0, ci);
+  const pin = pinName.slice(ci + 1);
+  if (pin === 'out') return getGateValue(gid) ? 1 : 0;
+  const w = wireByTo.get(pinName);
+  if (w && typeof w.from === 'string') {
+    const srcId = w.from.slice(0, w.from.indexOf(':'));
+    return getGateValue(srcId) ? 1 : 0;
+  }
+  return 0; // unconnected input
+}
 
 // ---------- DOM helpers ----------
 
@@ -261,31 +321,22 @@ export function createRenderer(options) {
     }
 
     // Value of a pin: output pin of g -> value of g;
-    // input pin "g:inK" -> value of the source gate of the wire to it.
+    // input pin "g:inK" -> value of the source gate of the wire to it,
+    // or LOW when unconnected (consistent with engine.js).
     function pinValue(pinName) {
-      const ci = pinName.indexOf(':');
-      if (ci < 0) return 0;
-      const gid = pinName.slice(0, ci);
-      const pin = pinName.slice(ci + 1);
-      if (pin === 'out') return valOf(gid);
-      const w = wireByTo.get(pinName);
-      if (w && typeof w.from === 'string') {
-        const srcId = w.from.slice(0, w.from.indexOf(':'));
-        return valOf(srcId);
-      }
-      return valOf(gid);
+      return pinValueOf(pinName, wireByTo, valOf);
     }
 
     const doc = docOf(gatesLayer || wiresLayer);
 
-    // Append a pin (hit circle + visual circle) at local position (0, y).
-    function addPin(g, pinName, y, v) {
+    // Append a pin (hit circle + visual circle) at local position (x, y).
+    function addPin(g, pinName, x, y, v) {
       // hit area: transparent circle
       const hit = newEl(doc, 'circle');
       setAttrs(hit, {
         'class': 'pin-hit',
         'data-pin': pinName,
-        cx: '0',
+        cx: String(x),
         cy: String(y),
         r: String(PIN_HIT_RADIUS),
         fill: 'transparent',
@@ -297,7 +348,7 @@ export function createRenderer(options) {
       setAttrs(vis, {
         'class': v ? 'pin high' : 'pin low',
         'data-pin': pinName,
-        cx: '0',
+        cx: String(x),
         cy: String(y),
         r: String(PIN_RADIUS),
         fill: v ? HIGH_FILL : LOW_FILL
@@ -319,31 +370,31 @@ export function createRenderer(options) {
       });
 
       // body
+      const bodyH = gateBodyHeight(info.type);
       if (info.type === 'LED') {
         const c = newEl(doc, 'circle');
         setAttrs(c, {
-          cx: '0',
-          cy: '0',
+          cx: String(GATE_W / 2),
+          cy: String(bodyH / 2),
           r: '8',
           fill: valOf(id) ? HIGH_FILL : LOW_FILL
         });
         g.appendChild(c);
       } else {
         const r = newEl(doc, 'rect');
-        setAttrs(r, { x: '0', y: '0', width: '20', height: '10' });
+        setAttrs(r, { x: '0', y: '0', width: String(GATE_W), height: String(bodyH) });
         g.appendChild(r);
       }
 
-      // input pins: input pin k at (0, 20*k)
+      // input pins: left edge, input pin k at (0, 10 + 20*k)
       const ipins = inputPinNames(info);
       for (let k = 0; k < ipins.length; k++) {
         const pinName = id + ':' + ipins[k];
-        const y = PIN_SPACING * k;
-        addPin(g, pinName, y, pinValue(pinName) ? 1 : 0);
+        addPin(g, pinName, 0, inputPinY(k), pinValue(pinName) ? 1 : 0);
       }
 
-      // output pin at (0,0)
-      addPin(g, id + ':out', 0, valOf(id) ? 1 : 0);
+      // output pin: right edge, vertically centred
+      addPin(g, id + ':out', GATE_W, outputPinY(info.type), valOf(id) ? 1 : 0);
 
       if (gatesLayer) gatesLayer.appendChild(g);
     }
@@ -367,20 +418,23 @@ export function createRenderer(options) {
       const k = ipins.indexOf(toPin);
       if (k < 0) continue;
 
-      // Wire from (xA, 0) to (xB, yIn) with yIn = 20*k.
-      const x1 = fromInfo.x;
-      const y1 = 0;
-      const x2 = toInfo.x;
-      const y2 = PIN_SPACING * k;
+      // Wire endpoints: source gate output pin -> destination input pin,
+      // both gates' absolute positions plus pin offsets (attached on move).
+      const ends = wireEndpoints(fromInfo, toInfo, toPin);
+      const x1 = ends.x1;
+      const y1 = ends.y1;
+      const x2 = ends.x2;
+      const y2 = ends.y2;
 
-      // Style from the source gate's value.
+      // Style from the source gate's value: class carries stroke + width
+      // (.wire.high / .wire.low in style.css), attributes kept as fallback.
       const srcVal = valOf(fromId) ? 1 : 0;
       const stroke = srcVal ? WIRE_HIGH_STROKE : WIRE_LOW_STROKE;
       const strokeWidth = srcVal ? WIRE_HIGH_WIDTH : WIRE_LOW_WIDTH;
 
       const line = newEl(doc, 'line');
       setAttrs(line, {
-        'class': 'wire',
+        'class': srcVal ? 'wire high' : 'wire low',
         'data-wire-id': w.id,
         x1: String(x1),
         y1: String(y1),

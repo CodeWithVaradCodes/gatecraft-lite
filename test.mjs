@@ -1,6 +1,9 @@
-// GateCraft (Lite) — Phase 1 tests. node:assert only, prints PASS/FAIL per test.
+// GateCraft (Lite) tests. node:assert only, prints PASS/FAIL per test.
 import assert from 'node:assert';
+import fs from 'node:fs';
 import { createCircuit } from './engine.js';
+import { createSimulator } from './sim.js';
+import { inputPinY, outputPinY, outputPinX, wireEndpoints, pinValueOf } from './render.js';
 
 let pass = 0;
 let fail = 0;
@@ -325,6 +328,237 @@ t('12c. import drops unknown types, dangling wires and duplicate input wires wit
   const res = createCircuit().importJSON(JSON.stringify(data));
   assert.strictEqual(res.warnings.length, 4);
   eq(res.circuit.exportJSON().wires.length, 1);
+});
+
+// ================================================================
+// Regression tests (audit fixes)
+// ================================================================
+
+// ---------------------------------------------------------------- test 13 (P1.1)
+t('13. empty circuit -> getState -> add gates -> wire -> step', function () {
+  const c = createCircuit();
+  eq(c.getState(), []); // compiles the empty graph
+  const a = c.addGate('AND', { x: 0, y: 0 });
+  const b = c.addGate('NOT', { x: 0, y: 0 });
+  const t = c.addGate('TOGGLE', { x: 0, y: 0 });
+  eq(c.addWire(t + ':out', a + ':in0'), 'w1');
+  c.step();
+  // AND(unconnected in1 = 0) = 0; NOT(unconnected) = 1; TOGGLE = 0
+  eq(c.getState(), [0, 1, 0]);
+});
+
+// ---------------------------------------------------------------- test 14 (P1.1)
+t('14. compiled circuit -> add gate -> wire -> step (recompiled, values kept)', function () {
+  const c = createCircuit();
+  const t = c.addGate('TOGGLE', { x: 0, y: 0 });
+  c.step();
+  eq(c.getState(), [0]);
+  c.toggle(t); // runtime value = 1
+  const led = c.addGate('LED', { x: 0, y: 0 });
+  eq(c.addWire(t + ':out', led + ':in0'), 'w1');
+  c.step();
+  // TOGGLE keeps its toggled value; LED passively copies it.
+  eq(c.getState(), [1, 1]);
+});
+
+// ---------------------------------------------------------------- test 15 (P1.1)
+t('15. compiled circuit -> remove gate -> step (no stale arrays)', function () {
+  const c = createCircuit();
+  const t = c.addGate('TOGGLE', { x: 0, y: 0 });
+  const n = c.addGate('NOT', { x: 0, y: 0 });
+  c.addWire(t + ':out', n + ':in0');
+  c.step();
+  eq(c.getState(), [0, 1]);
+  c.removeGate(t);
+  c.step();
+  eq(c.getState(), [1]); // NOT with unconnected input = 1
+});
+
+// ---------------------------------------------------------------- test 16 (P1.1)
+t('16. compiled circuit -> remove wire -> step', function () {
+  const c = createCircuit();
+  const t = c.addGate('TOGGLE', { x: 0, y: 0 });
+  const n = c.addGate('NOT', { x: 0, y: 0 });
+  c.addWire(t + ':out', n + ':in0');
+  c.toggle(t);
+  c.step();
+  eq(c.getState(), [1, 0]);
+  c.removeWire('w1');
+  c.step();
+  eq(c.getState(), [1, 1]); // NOT unconnected = 1
+});
+
+// ---------------------------------------------------------------- test 17 (P1.2)
+t('17. toggle input -> export -> import -> input state preserved', function () {
+  const c = createCircuit();
+  const t = c.addGate('TOGGLE', { x: 0, y: 0 });
+  c.toggle(t);
+  const j = c.exportJSON();
+  eq(j.gates[0].on, 1);
+  const res = c.importJSON(JSON.stringify(j));
+  eq(res.warnings, []);
+  eq(res.circuit.exportJSON().gates[0].on, 1);
+  res.circuit.step();
+  eq(res.circuit.getState(), [1]);
+});
+
+// ---------------------------------------------------------------- test 18 (P1.2)
+t('18. SR latch run -> export -> import -> Q/Qb preserved', function () {
+  const c = createCircuit();
+  const S = c.addGate('TOGGLE', { x: 0, y: 0 });
+  const R = c.addGate('TOGGLE', { x: 0, y: 0 });
+  const Q = c.addGate('NOR', { x: 0, y: 0, on: 1 });
+  const Qb = c.addGate('NOR', { x: 0, y: 0 });
+  c.addWire(S + ':out', Qb + ':in0');
+  c.addWire(R + ':out', Q + ':in0');
+  c.addWire(Q + ':out', Qb + ':in1');
+  c.addWire(Qb + ':out', Q + ':in1');
+  c.step();
+  const before = c.getState();
+  eq([before[2], before[3]], [1, 0]);
+  const res = c.importJSON(JSON.stringify(c.exportJSON()));
+  eq(res.warnings, []);
+  eq(res.circuit.getState(), before);
+  res.circuit.step();
+  c.step();
+  eq(res.circuit.getState(), c.getState()); // identical evolution after reload
+});
+
+// ---------------------------------------------------------------- test 19 (P1.2)
+t('19. simulate -> compile -> state retained', function () {
+  const c = createCircuit();
+  const t = c.addGate('TOGGLE', { x: 0, y: 0 });
+  const n = c.addGate('NOT', { x: 0, y: 0 });
+  c.addWire(t + ':out', n + ':in0');
+  c.toggle(t);
+  c.step();
+  const before = c.getState();
+  c.compile();
+  eq(c.getState(), before);
+  eq(c.exportJSON().gates.map(function (g) { return g.on; }), before);
+});
+
+// ---------------------------------------------------------------- test 20 (P2.6)
+t('20. simulator pause/resume does not accumulate paused time (fake clock)', function () {
+  let cb = null;
+  const clock = {
+    start(c) { cb = c; },
+    stop() { cb = null; },
+    setPeriod() {},
+    tick(ts) { if (cb) cb(ts); }
+  };
+  let steps = 0;
+  const sim = createSimulator({ engine: { step() { steps++; } }, clock, maxTicksPerFrame: 5 });
+  sim.setSpeed(20); // 50ms period
+  sim.start();
+  clock.tick(0);
+  clock.tick(50);
+  clock.tick(100);
+  eq(steps, 2);
+  sim.stop();
+  // Long pause: 10 seconds of wall clock with no frames.
+  sim.start();
+  clock.tick(10100); // first frame after resume: paused time must be discarded
+  eq(steps, 2, 'paused time must not be accumulated');
+  clock.tick(10150);
+  eq(steps, 3);
+  sim.stop();
+});
+
+// ---------------------------------------------------------------- test 21 (P2.8)
+t('21. import enforces g<number> ids and validates nextId', function () {
+  const data = {
+    v: 1,
+    nextId: -5,
+    gates: [
+      { id: 'foo', type: 'AND' },
+      { id: 'g1bar', type: 'AND' },
+      { id: 'g2', type: 'AND' }
+    ],
+    wires: []
+  };
+  const res = createCircuit().importJSON(JSON.stringify(data));
+  eq(res.circuit.exportJSON().gates.map(function (g) { return g.id; }), ['g2']);
+  assert.ok(res.warnings.length >= 3, 'expected id + nextId warnings');
+  eq(res.circuit.addGate('NOT', { x: 0, y: 0 }), 'g3'); // nextId recomputed
+  // A valid, larger nextId is preserved.
+  const res2 = createCircuit().importJSON(JSON.stringify({ v: 1, nextId: 50, gates: [{ id: 'g2', type: 'AND' }], wires: [] }));
+  eq(res2.circuit.addGate('NOT', { x: 0, y: 0 }), 'g50');
+});
+
+// ---------------------------------------------------------------- test 22 (P2.8)
+t('22a. wire ids preserved on round-trip after deleting a middle wire', function () {
+  const { c } = norLatch();
+  c.removeWire('w2');
+  const j = c.exportJSON();
+  eq(j.wires.map(function (w) { return w.id; }), ['w1', 'w3', 'w4']);
+  const res = c.importJSON(JSON.stringify(j));
+  eq(res.warnings, []);
+  eq(res.circuit.exportJSON(), j);
+  eq(res.circuit.addWire('g2:out', 'g3:in0'), 'w5'); // sequence continues past imported ids
+});
+
+t('22b. duplicate wire ids are rejected on import', function () {
+  const data = {
+    v: 1,
+    nextId: 1,
+    gates: [{ id: 'g1', type: 'AND' }, { id: 'g2', type: 'NOT' }],
+    wires: [
+      { id: 'w1', from: 'g1:out', to: 'g2:in0' },
+      { id: 'w1', from: 'g1:out', to: 'g2:in0' }
+    ]
+  };
+  const res = createCircuit().importJSON(JSON.stringify(data));
+  assert.ok(res.warnings.some(function (w) { return w.indexOf('duplicate wire id') >= 0; }));
+  eq(res.circuit.exportJSON().wires.length, 1);
+});
+
+// ---------------------------------------------------------------- test 23 (P1.5)
+t('23. wire HIGH/LOW styling comes from .wire.high/.wire.low classes', function () {
+  const css = fs.readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+  const base = /\.wire\s*\{([^}]*)\}/.exec(css);
+  assert.ok(base, 'base .wire rule exists');
+  assert.ok(!/stroke-width/.test(base[1]), 'base .wire must not set stroke-width');
+  assert.ok(!/(^|[^-])stroke:/.test(base[1]), 'base .wire must not set stroke');
+  const high = /\.wire\.high\s*\{([^}]*)\}/.exec(css);
+  const low = /\.wire\.low\s*\{([^}]*)\}/.exec(css);
+  assert.ok(high && low, '.wire.high and .wire.low rules exist');
+  assert.ok(/stroke-width:\s*3/.test(high[1]) && /stroke-width:\s*1/.test(low[1]), 'different widths');
+  const highColour = /stroke:\s*([^;]+)/.exec(high[1])[1].trim();
+  const lowColour = /stroke:\s*([^;]+)/.exec(low[1])[1].trim();
+  assert.notStrictEqual(highColour, lowColour, 'different colours');
+});
+
+// ---------------------------------------------------------------- test 24 (P1.3/P1.4)
+t('24. pins are separated (inputs left, output right) and wire endpoints use both gates x/y', function () {
+  assert.ok(outputPinX() > 0, 'output is at the right edge');
+  assert.notStrictEqual(inputPinY(0), outputPinY('AND')); // in0 y=10 vs out y=20
+  // NOT has one input: same y as its output, but a different x -> distinct points.
+  assert.notDeepStrictEqual({ x: 0, y: inputPinY(0) }, { x: outputPinX(), y: outputPinY('NOT') });
+  // Every input pin's point differs from the output pin's point.
+  for (const type of ['AND', 'OR', 'NOT', 'XOR', 'NOR', 'NAND', 'LED', 'TOGGLE']) {
+    const n = (type === 'AND' || type === 'OR' || type === 'XOR' || type === 'NOR' || type === 'NAND') ? 2 : (type === 'TOGGLE' ? 0 : 1);
+    for (let k = 0; k < n; k++) {
+      assert.notDeepStrictEqual({ x: 0, y: inputPinY(k) }, { x: outputPinX(), y: outputPinY(type) }, type + ' in' + k + ' vs out');
+    }
+  }
+  const e1 = wireEndpoints({ x: 100, y: 100, type: 'TOGGLE' }, { x: 300, y: 200, type: 'AND' }, 'in0');
+  eq([e1.x1, e1.y1, e1.x2, e1.y2], [140, 110, 300, 210]);
+  const e2 = wireEndpoints({ x: 100, y: 100, type: 'TOGGLE' }, { x: 300, y: 200, type: 'AND' }, 'in1');
+  eq([e2.x1, e2.y1, e2.x2, e2.y2], [140, 110, 300, 230]);
+  // moving either gate moves its endpoint
+  const e3 = wireEndpoints({ x: 120, y: 100, type: 'TOGGLE' }, { x: 300, y: 220, type: 'AND' }, 'in0');
+  eq([e3.x1, e3.x2, e3.y2], [160, 300, 230]);
+});
+
+// ---------------------------------------------------------------- test 25 (P2.7)
+t('25. unconnected input pin reads LOW (0), consistent with engine', function () {
+  const wireByTo = new Map();
+  function get(id) { return id === 'g1' ? 1 : 0; }
+  eq(pinValueOf('g1:in0', wireByTo, get), 0); // unconnected input = LOW, even though g1 output is HIGH
+  eq(pinValueOf('g1:out', wireByTo, get), 1);
+  wireByTo.set('g1:in0', { id: 'w1', from: 'g2:out', to: 'g1:in0' });
+  eq(pinValueOf('g1:in0', wireByTo, function (id) { return id === 'g2' ? 1 : 0; }), 1);
 });
 
 // ---------------------------------------------------------------- summary

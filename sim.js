@@ -109,8 +109,12 @@ export function createSimulator({ engine, clock, maxTicksPerFrame = 5, onFrame }
   }
 
   // stop(): stop the loop via clock.stop() and drop pending self-schedules.
+  // Resets the previous-frame timestamp so resuming does not accumulate the
+  // paused wall-clock duration into the accumulator. A valid fractional
+  // accumulator is preserved (it is sub-tick remainder, not paused time).
   function stop() {
     running = false;
+    last = null;
     if (clock && typeof clock.stop === 'function') {
       clock.stop();
     }
