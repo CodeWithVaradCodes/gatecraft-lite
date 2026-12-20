@@ -286,7 +286,13 @@ export function createRenderer(options) {
         'class': 'pin-hit',
         'data-pin': pinName,
         cx: String(x), cy: String(y), r: '7',
-        fill: 'transparent', stroke: 'none'
+        fill: 'transparent',
+        // transparent stroke kept at a constant screen width: the hit target
+        // stays usable when the viewBox zooms out.
+        stroke: 'transparent',
+        'stroke-width': '14',
+        'vector-effect': 'non-scaling-stroke',
+        'pointer-events': 'all'
       });
       g.appendChild(hit);
       const vis = newEl(doc, 'circle');
@@ -456,7 +462,8 @@ export function createRenderer(options) {
       if (!srcVal) wireAttrs['stroke-dasharray'] = '6 4';
       setAttrs(path, wireAttrs);
       const hit = newEl(doc, 'path');
-      setAttrs(hit, { 'class': 'hit', 'data-wire-id': w.id, d, stroke: 'transparent', 'stroke-width': '12', fill: 'none', 'pointer-events': 'stroke' });
+      // non-scaling stroke: the 12px hit corridor stays 12 screen px at any zoom
+      setAttrs(hit, { 'class': 'hit', 'data-wire-id': w.id, d, stroke: 'transparent', 'stroke-width': '12', 'vector-effect': 'non-scaling-stroke', fill: 'none', 'pointer-events': 'stroke' });
       if (wiresLayer) {
         wiresLayer.appendChild(path);
         wiresLayer.appendChild(hit);

@@ -83,7 +83,8 @@ export function createCircuit() {
   function createGate(id, type, x, y, on) {
     if (!isKnownType(type)) return null;
     if (gates.has(id)) return null;
-    const g = { id: id, type: type, x: isNum(x) ? x : 0, y: isNum(y) ? y : 0, on: on ? 1 : 0 };
+    // Only the numeric 1 is HIGH: truthy strings like "0" never become HIGH.
+    const g = { id: id, type: type, x: isNum(x) ? x : 0, y: isNum(y) ? y : 0, on: on === 1 ? 1 : 0 };
     gates.set(id, g);
     values.set(id, g.on ? 1 : 0);
     compiledDirty = true;
@@ -93,6 +94,8 @@ export function createCircuit() {
   function addGate(type, opts) {
     if (!isKnownType(type)) return null;
     const o = (opts && typeof opts === 'object') ? opts : {};
+    // Same strict state rule as import: only numeric 0 or 1.
+    if (typeof o.on !== 'undefined' && !(o.on === 0 || o.on === 1)) return null;
     // Counter-exhaustion/collision guard: skip taken ids and refuse to
     // generate once the counter can no longer be a safe integer.
     let id = null;

@@ -53,6 +53,58 @@ function buildPresetRing() {
   return c;
 }
 
+// ---------------- pure helpers (also tested in Node) ----------------
+
+// Staggered placement position for the n-th placed component.
+export function placementPosition(index) {
+  const i = (typeof index === 'number' && index >= 0) ? Math.floor(index) : 0;
+  const col = i % 5;
+  const row = Math.floor(i / 5) % 6;
+  return { x: 220 + col * 100, y: 160 + row * 80 };
+}
+
+// Gate bounding-box size used by fit-to-view.
+export function gateLayoutSize(type) {
+  if (type === 'TOGGLE' || type === 'LED') return { w: 56, h: 46 };
+  if (type === 'NOT') return { w: 72, h: 50 };
+  return { w: 72, h: 72 };
+}
+
+// Pure fit-to-view math. Returns an SVG viewBox {x,y,w,h} that fits every gate
+// inside `area` (a sub-rectangle of the svg in CSS px, e.g. the space left free
+// by floating panels). width/height are the svg's CSS size.
+export function computeFitViewBox(gates, width, height, area, padding, maxScale) {
+  const pad = typeof padding === 'number' ? padding : 80;
+  const w = (typeof width === 'number' && width > 0) ? width : 800;
+  const h = (typeof height === 'number' && height > 0) ? height : 600;
+  const a = (area && area.w > 0 && area.h > 0) ? area : { x: 0, y: 0, w: w, h: h };
+  const list = Array.isArray(gates) ? gates : [];
+  if (list.length === 0) return { x: 0, y: 0, w: w, h: h };
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const g of list) {
+    if (!g || typeof g.x !== 'number' || typeof g.y !== 'number') continue;
+    const sz = gateLayoutSize(g.type);
+    minX = Math.min(minX, g.x);
+    minY = Math.min(minY, g.y);
+    maxX = Math.max(maxX, g.x + sz.w);
+    maxY = Math.max(maxY, g.y + sz.h);
+  }
+  if (!isFinite(minX)) return { x: 0, y: 0, w: w, h: h };
+  minX -= pad; minY -= pad; maxX += pad; maxY += pad;
+  const bw = Math.max(200, maxX - minX);
+  const bh = Math.max(150, maxY - minY);
+  const cap = (typeof maxScale === 'number' && maxScale > 0) ? maxScale : 1.6;
+  const scale = Math.min(a.w / bw, a.h / bh, cap);
+  const vw = w / scale;
+  const vh = h / scale;
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  // Centre the content inside the free area (it may be offset by panels).
+  const acx = a.x + a.w / 2;
+  const acy = a.y + a.h / 2;
+  return { x: cx - (acx / w) * vw, y: cy - (acy / h) * vh, w: vw, h: vh };
+}
+
 function init() {
   const svg = $('board');
   const viewport = $('viewport');
@@ -91,37 +143,36 @@ function init() {
   }
   function setVB(x, y, w, h) { svg.setAttribute('viewBox', x + ' ' + y + ' ' + w + ' ' + h); }
 
-  function gateLayoutSize(type) {
-    if (type === 'TOGGLE' || type === 'LED') return { w: 56, h: 46 };
-    if (type === 'NOT') return { w: 72, h: 50 };
-    return { w: 72, h: 72 };
+  // The svg area not covered by the floating palette / inspector / bottom bar.
+  function freeArea() {
+    const br = svg.getBoundingClientRect();
+    const W = br.width || svg.clientWidth || 800;
+    const H = br.height || svg.clientHeight || 600;
+    let left = 0, top = 0, right = W, bottom = H;
+    const pal = document.querySelector('.floating-palette');
+    if (pal && !pal.classList.contains('collapsed')) {
+      const r = pal.getBoundingClientRect();
+      if (r.width > 0) left = Math.max(left, r.right - br.left + 12);
+    }
+    const insp = $('inspector');
+    if (insp && !insp.classList.contains('collapsed')) {
+      const r = insp.getBoundingClientRect();
+      if (r.width > 0) right = Math.min(right, r.left - br.left - 12);
+    }
+    const bar = document.querySelector('.bottom-bar');
+    if (bar) {
+      const r = bar.getBoundingClientRect();
+      bottom = Math.min(bottom, r.top - br.top - 12);
+    }
+    if (right - left < 180) { left = 0; right = W; }
+    if (bottom - top < 140) { top = 0; bottom = H; }
+    return { x: left, y: top, w: right - left, h: bottom - top };
   }
   function fitToContent(padding) {
-    const pad = typeof padding === 'number' ? padding : 80;
-    const gates = circuit.exportJSON().gates || [];
-    const cw = svg.clientWidth || workspace.clientWidth || 800;
-    const ch = svg.clientHeight || workspace.clientHeight || 600;
-    if (gates.length === 0) {
-      setVB(0, 0, cw, ch);
-      return;
-    }
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const g of gates) {
-      const sz = gateLayoutSize(g.type);
-      minX = Math.min(minX, g.x);
-      minY = Math.min(minY, g.y);
-      maxX = Math.max(maxX, g.x + sz.w);
-      maxY = Math.max(maxY, g.y + sz.h);
-    }
-    minX -= pad; minY -= pad; maxX += pad; maxY += pad;
-    const bw = Math.max(200, maxX - minX);
-    const bh = Math.max(150, maxY - minY);
-    const scale = Math.min(cw / bw, ch / bh, 1.6);
-    const vw = cw / scale;
-    const vh = ch / scale;
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
-    setVB(cx - vw / 2, cy - vh / 2, vw, vh);
+    const w = svg.clientWidth || workspace.clientWidth || 800;
+    const h = svg.clientHeight || workspace.clientHeight || 600;
+    const vb = computeFitViewBox(circuit.exportJSON().gates || [], w, h, freeArea(), padding, 1.6);
+    setVB(vb.x, vb.y, vb.w, vb.h);
   }
 
   function setStatus(msg) { statusEl.textContent = msg || ''; try { bus.post('status', msg || null); } catch (e) {} }
@@ -249,8 +300,8 @@ function init() {
   for (const [id, type] of comps) {
     const btn = $(id); if (!btn) continue;
     btn.addEventListener('click', () => {
-      const col = placeIndex % 5; const row = Math.floor(placeIndex / 5) % 6;
-      const gateId = circuit.addGate(type, { x: 220 + col * 100, y: 160 + row * 80, on: 0 });
+      const pos = placementPosition(placeIndex);
+      const gateId = circuit.addGate(type, { x: pos.x, y: pos.y, on: 0 });
       placeIndex++;
       if (gateId) { refresh(); setStatus('Placed ' + type + '.'); }
     });
@@ -279,9 +330,19 @@ function init() {
       inspToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     });
   }
+  // Palette toggle: collapsing frees canvas space (Fit accounts for it).
+  const palette = document.querySelector('.floating-palette');
+  const paletteTitle = palette ? palette.querySelector('.panel-title') : null;
+  if (palette && paletteTitle) {
+    paletteTitle.setAttribute('title', 'Collapse components');
+    paletteTitle.addEventListener('click', () => {
+      const collapsed = palette.classList.toggle('collapsed');
+      paletteTitle.setAttribute('title', collapsed ? 'Expand components' : 'Collapse components');
+    });
+  }
   $('btnImport').addEventListener('click', () => { fileInput.value = ''; fileInput.click(); });
   fileInput.addEventListener('change', async (e) => { const f = e.target && e.target.files && e.target.files[0]; if (!f) return; try { loadFromJsonText(await f.text()); } catch (err) { setStatus('Import failed: ' + (err && err.message ? err.message : String(err))); } });
   const presets = [['btnPresetHalfAdder', buildPresetHalfAdder, 'Loaded Half Adder preset.'], ['btnPresetSR', buildPresetSR, 'Loaded SR Latch preset.'], ['btnPresetRing', buildPresetRing, 'Loaded Ring Oscillator preset.']];
   for (const [id, fn, msg] of presets) { const btn = $(id); if (!btn) continue; btn.addEventListener('click', () => { try { adoptCircuit(fn(), msg); } catch (err) { setStatus('Preset failed: ' + (err && err.message ? err.message : String(err))); } }); }
 }
-init();
+if (typeof document !== 'undefined') init();

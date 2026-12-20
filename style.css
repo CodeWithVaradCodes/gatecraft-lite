@@ -94,10 +94,13 @@
       position: absolute;
       inset: 0;
       background-color: var(--paper);
-      background-image: radial-gradient(circle at 1px 1px, #d7dce5 1px, transparent 1px);
-      background-size: 20px 20px;
+      /* The 20px dot grid is drawn inside the SVG (user units) so it stays
+         aligned with the logical grid when the viewBox zooms. */
     }
     #board { width: 100%; height: 100%; display: block; touch-action: none; }
+    .floating-palette .panel-title { cursor: pointer; user-select: none; }
+    .floating-palette.collapsed .palette,
+    .floating-palette.collapsed .hint { display: none; }
     .floating-palette {
       position: absolute;
       left: 16px;

@@ -18,7 +18,7 @@ Open `http://localhost:5173`.
 node test.mjs
 ```
 
-47 tests (47 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation, counter boundaries, simulator pause/resume, pin/wire geometry, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
+50 tests (50 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation, counter boundaries, simulator pause/resume, pin/wire geometry, placement spacing, fit-to-view math, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
 
 ```bash
 node latch-demo.mjs
@@ -28,7 +28,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 
 ## What it does
 
-- Fixed 20px-grid SVG workspace (`#board` with `#wiresLayer` under `#gatesLayer`), plus a UI shell with a component palette, evaluation inspector (selected gate, inputs, output), fit-to-view control and a status pill with tick readout.
+- Fixed 20px-grid SVG workspace (`#board` with `#wiresLayer` under `#gatesLayer`); the dot grid is drawn inside the SVG in user units so it stays aligned with the logical grid when zooming. UI shell: component palette, evaluation inspector (selected gate, inputs, output), fit-to-view control and a status pill with tick readout. The palette and inspector can both be collapsed, and Fit only uses the free canvas area they leave.
 - Place/drag/delete gates: **AND, OR, NOT, XOR, Toggle Input, LED Output** (engine also supports NOR/NAND for real latches).
 - Wire by clicking an output pin, then an input pin (rubber-band preview). Esc / empty click cancels.
 - Delete a wire by clicking it (12px transparent hit path). Select a gate and press Delete/Backspace to remove it.
@@ -46,7 +46,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 - `render.js` — SVG renderer (gates as `<g transform="translate(x,y)">`).
 - `interaction.js` — pointer events + wiring state machine.
 - `ui.js` — DOM wiring / toolbar / presets / autosave.
-- `test.mjs` — 47 node:assert tests (engine + interaction harness). `latch-demo.mjs` — CLI tick-table demo.
+- `test.mjs` — 50 node:assert tests (engine, geometry, fit math, placement, interaction harness). `latch-demo.mjs` — CLI tick-table demo.
 
 ## Tick loop (double-buffered, feedback-safe)
 
@@ -114,6 +114,8 @@ The UI tick loop (`sim.js`, `createSimulator`) uses an accumulator at 1–20 tic
 - **Normal release:** `pointerup` clears `activePointerId`; the browser then implicitly releases capture and emits `lostpointercapture`. That event is ignored because no pointer is active, so the pending `pickedOutput` survives the first click.
 - **Unexpected capture loss:** if `lostpointercapture` arrives while `activePointerId` is still set (capture lost mid-gesture), the gesture is cancelled safely. `pointercancel` and window blur also cancel and clear stale pointer state; a cancelled drag persists any already-made gate movement through `onChange`.
 - 4px click-vs-drag threshold; dragging a gate snaps it to the 20px grid (`moveGate`). Delete/Backspace removes the selected gate (and all attached wires).
+- Wire and pin hit targets use `vector-effect: non-scaling-stroke`, so they stay usable (12px wire corridor, 14px pin ring) when fit-to-view zooms out.
+- Default placement is a staggered 5-column grid with 100px horizontal / 80px vertical spacing, so adjacent components' connector hit areas never collide (`placementPosition()` in `ui.js`, tested).
 
 ## JSON schema
 
@@ -182,6 +184,8 @@ Reference: `removeGate(id)` in `engine.js`, and `interaction.js` / `ui.js`.
 - The NOR SR latch symmetric all-zero start oscillates `11 00 11 00…` (documented, not “fixed”) because both NORs read the same previous-tick snapshot.
 - Test 6’s in-place counter-example is demonstrated as a small local single-buffer simulation (order-dependent) alongside the engine’s order-independent double-buffer result.
 - Missing (undefined) `x`/`y`/`on` in imported gates default to `0`; present-but-invalid values are rejected (see import validation). This keeps old saved files loadable.
+- `addGate()` applies the same strict `on` rule as import: only numeric `0`/`1` (a truthy string like `"0"` is rejected, never HIGH).
+- Fit-to-view is panel-aware (it fits into the canvas area left free by the palette/inspector/bottom bar), and the palette title is clickable to collapse it.
 - Component placement is button-based (staggered grid positions), then gates are draggable. There is no drag-from-palette ghost.
 - Node server for local hosting: a dependency-free `node` static server was used during development.
 
