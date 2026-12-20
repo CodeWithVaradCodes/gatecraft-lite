@@ -175,6 +175,7 @@ export function createInteraction({ svg, renderer, circuit, onStatus, onChange, 
       if (circuit && typeof circuit.removeWire === 'function') {
         circuit.removeWire(target.dataset.wireId);
         emitChange();
+        notify('Wire deleted.');
       }
       return;
     }
@@ -363,6 +364,7 @@ export function createInteraction({ svg, renderer, circuit, onStatus, onChange, 
       if (circuit && typeof circuit.removeGate === 'function') {
         circuit.removeGate(selectedGateId);
         emitChange();
+        notify('Gate deleted.');
       }
       selectedGateId = null;
       resetWiring();

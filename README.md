@@ -18,7 +18,7 @@ Open `http://localhost:5173`.
 node test.mjs
 ```
 
-58 tests (58 PASS / 0 FAIL, exit 0): engine semantics, runtime persistence, import validation and import-guard rejection, counter boundaries, simulator pause/resume, pin/wire geometry, placement spacing after presets and fallback, fit-to-view math, dark-theme/narrow-screen CSS, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
+60 tests: `node test.mjs` prints `PASS 60 FAIL 0 (60 registered)` and exits 0. Coverage: engine semantics, NOR/NAND truth tables, a hand-built 2-NOR latch, runtime persistence, import validation and import-guard rejection, counter boundaries, simulator pause/resume, pin/wire geometry, placement spacing after presets and fallback, fit-to-view math, dark-theme/narrow-screen CSS, and interaction pointer-capture lifecycle (via a fake-DOM harness). Prints `PASS/FAIL` per test and exits non-zero on failure. No test framework or external dependency (`node:assert` only). Also:
 
 ```bash
 node latch-demo.mjs
@@ -29,7 +29,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 ## What it does
 
 - Fixed 20px-grid SVG workspace (`#board` with `#wiresLayer` under `#gatesLayer`); the dot grid is drawn inside the SVG in user units so it stays aligned with the logical grid when zooming. UI shell: component palette, evaluation inspector (selected gate, inputs, output), fit-to-view control and a status pill with tick readout. The palette and inspector can both be collapsed, and Fit only uses the free canvas area they leave.
-- Place/drag/delete gates: **AND, OR, NOT, XOR, Toggle Input, LED Output** (engine also supports NOR/NAND for real latches).
+- Place/drag/delete gates: **AND, OR, NOT, XOR, NOR, NAND, Toggle Input, LED Output** (NOR/NAND make real 2-gate SR latches buildable).
 - Wire by clicking an output pin, then an input pin (rubber-band preview). Esc / empty click cancels.
 - Delete a wire by clicking it (12px transparent hit path). Select a gate and press Delete/Backspace to remove it.
 - HIGH/LOW shown by **colour + line width + pin fill**.
@@ -46,7 +46,7 @@ Prints the NOR SR-latch tick table (screenshot-friendly for the README).
 - `render.js` — SVG renderer (gates as `<g transform="translate(x,y)">`).
 - `interaction.js` — pointer events + wiring state machine.
 - `ui.js` — DOM wiring / toolbar / presets / autosave.
-- `test.mjs` — 58 node:assert tests (engine, geometry, fit math, placement, import guard, theme CSS, interaction harness). `latch-demo.mjs` — CLI tick-table demo.
+- `test.mjs` — 60 node:assert tests (engine, NOR/NAND truth tables, hand-built latch, geometry, fit math, placement, import guard, theme CSS, interaction harness). `latch-demo.mjs` — CLI tick-table demo.
 
 ## Tick loop (double-buffered, feedback-safe)
 
@@ -202,6 +202,8 @@ Captured from the local app (`http://localhost:5173/`) via browser tools (viewpo
 ![SR-Latch preset loaded (seeded, stable state)](screenshots/ui-sr-latch.png)
 
 ![Ring Oscillator running (Play mode, mid-run)](screenshots/ui-running.png)
+
+![Hand-built NOR latch (no preset): S/R toggles and two cross-coupled NOR gates, Q held HIGH after S released](screenshots/ui-nor-latch.png)
 
 CLI tick table (also screenshot-friendly):
 

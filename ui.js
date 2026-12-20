@@ -386,7 +386,7 @@ function init() {
   } catch (e) {}
   refresh(); syncRunState();
 
-  const comps = [['btnAddAND','AND'],['btnAddOR','OR'],['btnAddNOT','NOT'],['btnAddXOR','XOR'],['btnAddToggle','TOGGLE'],['btnAddLED','LED']];
+  const comps = [['btnAddAND','AND'],['btnAddOR','OR'],['btnAddNOT','NOT'],['btnAddXOR','XOR'],['btnAddNOR','NOR'],['btnAddNAND','NAND'],['btnAddToggle','TOGGLE'],['btnAddLED','LED']];
   for (const [id, type] of comps) {
     const btn = $(id); if (!btn) continue;
     btn.addEventListener('click', () => {

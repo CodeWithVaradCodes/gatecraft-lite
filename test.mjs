@@ -1154,6 +1154,55 @@ t('54. preset panel stays reachable on narrow screens', function () {
   assert.ok(/\.preset-menu\s*\{[^}]*top:\s*84px/.test(mqText), 'preset panel is repositioned (not hidden) on narrow screens');
 });
 
+t('55. NOR and NAND truth tables via addGate', function () {
+  function evalWith(type, a, b) {
+    const c = createCircuit();
+    const t1 = c.addGate('TOGGLE', { x: 0, y: 0 });
+    const t2 = c.addGate('TOGGLE', { x: 0, y: 0 });
+    const g = c.addGate(type, { x: 0, y: 0 });
+    c.addWire(t1 + ':out', g + ':in0');
+    c.addWire(t2 + ':out', g + ':in1');
+    if (a) c.toggle(t1);
+    if (b) c.toggle(t2);
+    c.step();
+    return c.getState()[2];
+  }
+  eq(evalWith('NOR', 0, 0), 1);
+  eq(evalWith('NOR', 1, 0), 0);
+  eq(evalWith('NAND', 1, 1), 0);
+  eq(evalWith('NAND', 1, 0), 1);
+});
+
+t('56. manually built 2-NOR latch holds Q after S is released', function () {
+  const c = createCircuit();
+  const S = c.addGate('TOGGLE', { x: 0, y: 0 });
+  const R = c.addGate('TOGGLE', { x: 0, y: 0 });
+  const Q = c.addGate('NOR', { x: 0, y: 0, on: 1 });
+  const Qb = c.addGate('NOR', { x: 0, y: 0 });
+  c.addWire(S + ':out', Qb + ':in0');
+  c.addWire(R + ':out', Q + ':in0');
+  c.addWire(Q + ':out', Qb + ':in1');
+  c.addWire(Qb + ':out', Q + ':in1');
+  c.step();
+  eq(c.getState()[2], 1); // seeded Q=1
+  // reset: R=1 clears Q
+  c.toggle(R);
+  c.step();
+  c.step();
+  eq(c.getState()[2], 0);
+  c.toggle(R); // release R
+  // set: S=1
+  c.toggle(S);
+  c.step();
+  c.step();
+  eq(c.getState()[2], 1);
+  // release S: Q must hold
+  c.toggle(S);
+  for (let i = 0; i < 4; i++) c.step();
+  eq(c.getState()[2], 1);
+  eq(c.getState()[3], 0);
+});
+
 // ---------------------------------------------------------------- summary
 // `registered` is printed so the count is verifiable from the output alone.
 // Note: the labels are 1-54 plus the lettered variants 2b, 12a, 12b and 12c,
